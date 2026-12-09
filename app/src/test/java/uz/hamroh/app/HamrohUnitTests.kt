@@ -330,4 +330,20 @@ class HamrohUnitTests {
     assertEquals(67, summary.completionRatePercent)
     assertEquals(2, summary.buckets.size)
   }
+
+  @Test
+  fun geoPickDefaultRoute_prefersDistinctIntercityRegions() {
+    val map =
+      linkedMapOf(
+        "Andijon" to listOf("Andijon shahri", "Andijon tumani", "Asaka tumani"),
+        "Buxoro" to listOf("Buxoro shahri", "G‘ijduvon tumani"),
+      )
+    val route = Geo.pickDefaultRoute(map)!!
+    assertEquals("Andijon", route.first.first)
+    assertEquals("Buxoro", route.second.first)
+    assertFalse(
+      uz.hamroh.app.domain.InputFormat.shortDistrict(route.first.second) ==
+        uz.hamroh.app.domain.InputFormat.shortDistrict(route.second.second)
+    )
+  }
 }

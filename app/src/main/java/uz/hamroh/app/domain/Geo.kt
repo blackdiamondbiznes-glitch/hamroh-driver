@@ -30,8 +30,25 @@ object Geo {
     val flat =
       regionsMap.entries.flatMap { (reg, dists) -> dists.map { reg to it } }
     if (flat.isEmpty()) return null
-    val from = flat.first()
-    val to = flat.firstOrNull { it.second != from.second } ?: from
+    val toshkent =
+      flat.firstOrNull { (reg, dist) ->
+        reg.contains("Toshkent", ignoreCase = true) && dist.contains("shah", ignoreCase = true)
+      } ?: flat.firstOrNull { (reg, _) -> reg.contains("Toshkent", ignoreCase = true) }
+    val samarqand =
+      flat.firstOrNull { (reg, dist) ->
+        reg.contains("Samarqand", ignoreCase = true) && dist.contains("shah", ignoreCase = true)
+      } ?: flat.firstOrNull { (reg, _) -> reg.contains("Samarqand", ignoreCase = true) }
+    if (toshkent != null && samarqand != null && toshkent.first != samarqand.first) {
+      return toshkent to samarqand
+    }
+    val from = toshkent ?: flat.first()
+    val fromShort = InputFormat.shortDistrict(from.second)
+    val to =
+      flat.firstOrNull { it.first != from.first && InputFormat.shortDistrict(it.second) != fromShort }
+        ?: flat.firstOrNull { it.first != from.first }
+        ?: flat.firstOrNull { InputFormat.shortDistrict(it.second) != fromShort }
+        ?: flat.firstOrNull { it.second != from.second }
+        ?: from
     return from to to
   }
 }

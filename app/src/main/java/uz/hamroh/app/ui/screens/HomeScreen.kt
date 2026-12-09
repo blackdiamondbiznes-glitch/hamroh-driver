@@ -472,11 +472,12 @@ private fun DriverHomeContent(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Column {
+      Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
         Text(
           text = "Yo‘lovchi so‘rovlari",
           style = MaterialTheme.typography.titleMedium,
           fontWeight = FontWeight.Bold,
+          modifier = Modifier.testTag("home_requests_title"),
         )
         Text(
           text = "${visibleRequests.size} ta faol",
@@ -484,53 +485,66 @@ private fun DriverHomeContent(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        FilterChipPill(
-          label = "Barchasi",
-          selected = !state.driverRequestsRouteOnly,
-          onClick = { viewModel.setDriverRequestsRouteOnly(false) },
-          modifier = Modifier.testTag("driver_requests_all_chip"),
-        )
-        FilterChipPill(
-          label =
-            if (state.fromDist.isNotBlank() && state.toDist.isNotBlank()) {
-              "${shortDistrict(state.fromDist)} – ${shortDistrict(state.toDist)}"
-            } else {
-              "Yo‘nalish bo‘yicha"
-            },
-          selected = state.driverRequestsRouteOnly,
-          onClick = { viewModel.setDriverRequestsRouteOnly(true) },
-          modifier = Modifier.testTag("driver_requests_filter_toggle"),
-        )
-        OutlinedButton(
-          onClick = {
-            if (state.aiRequestHighlights.isNotEmpty() && state.aiSortRequestsActive) {
-              viewModel.toggleAiSortRequests(false)
-            } else {
-              viewModel.analyzeHomeRequestsWithAi()
-            }
-          },
-          enabled = !state.aiRankingLoading,
-          shape = RoundedCornerShape(100.dp),
-          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-          modifier = Modifier.defaultMinSize(minHeight = 36.dp).testTag("home_ai_rank_button"),
-        ) {
-          if (state.aiRankingLoading) {
-            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+      OutlinedButton(
+        onClick = {
+          if (state.aiRequestHighlights.isNotEmpty() && state.aiSortRequestsActive) {
+            viewModel.toggleAiSortRequests(false)
           } else {
-            Icon(Icons.Outlined.AutoAwesome, contentDescription = "AI Saralash", modifier = Modifier.size(15.dp))
+            viewModel.analyzeHomeRequestsWithAi()
           }
-          Spacer(modifier = Modifier.width(6.dp))
-          Text(
-            text = if (state.aiSortRequestsActive) "AI Saralandi" else "AI Saralash",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
+        },
+        enabled = !state.aiRankingLoading,
+        shape = RoundedCornerShape(100.dp),
+        border =
+          BorderStroke(
+            1.dp,
+            if (state.aiSortRequestsActive) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.outline,
+          ),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        modifier = Modifier.defaultMinSize(minHeight = 40.dp).testTag("home_ai_rank_button"),
+      ) {
+        if (state.aiRankingLoading) {
+          CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+        } else {
+          Icon(
+            Icons.Outlined.AutoAwesome,
+            contentDescription = "AI Saralash",
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(16.dp),
           )
         }
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+          text = if (state.aiSortRequestsActive) "AI Saralandi" else "AI Saralash",
+          style = MaterialTheme.typography.labelLarge,
+          fontWeight = FontWeight.Bold,
+        )
       }
+    }
+
+    FlowRow(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      FilterChipPill(
+        label = "Barchasi",
+        selected = !state.driverRequestsRouteOnly,
+        onClick = { viewModel.setDriverRequestsRouteOnly(false) },
+        modifier = Modifier.testTag("driver_requests_all_chip"),
+      )
+      FilterChipPill(
+        label =
+          if (state.fromDist.isNotBlank() && state.toDist.isNotBlank()) {
+            "${shortDistrict(state.fromDist)} – ${shortDistrict(state.toDist)}"
+          } else {
+            "Yo‘nalish bo‘yicha"
+          },
+        selected = state.driverRequestsRouteOnly,
+        onClick = { viewModel.setDriverRequestsRouteOnly(true) },
+        modifier = Modifier.testTag("driver_requests_filter_toggle"),
+      )
     }
 
     if (state.aiRankingError != null) {
