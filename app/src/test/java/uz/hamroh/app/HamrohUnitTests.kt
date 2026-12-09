@@ -1,0 +1,333 @@
+package uz.hamroh.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import uz.hamroh.app.data.HamrohLegalContent
+import uz.hamroh.app.data.HamrohLegalRepository
+import uz.hamroh.app.data.model.BookingDto
+import uz.hamroh.app.data.model.GeoDistrictDto
+import uz.hamroh.app.data.model.MessageDto
+import uz.hamroh.app.data.model.NotificationItem as RemoteNotificationItem
+import uz.hamroh.app.data.model.PublicProfileDto
+import uz.hamroh.app.data.model.TripDto
+import uz.hamroh.app.data.model.toUi
+import uz.hamroh.app.domain.AdminLogic
+import uz.hamroh.app.domain.AdminRole
+import uz.hamroh.app.domain.AuthHelpers
+import uz.hamroh.app.domain.DriverAnalytics
+import uz.hamroh.app.domain.Geo
+import uz.hamroh.app.domain.HomeSearch
+import uz.hamroh.app.domain.ListingFlow
+import uz.hamroh.app.domain.UzbekistanGeoCoords
+import uz.hamroh.app.model.AdminPage
+import uz.hamroh.app.model.AppMode
+import uz.hamroh.app.model.AuthErrorCode
+import uz.hamroh.app.model.BookingItem
+import uz.hamroh.app.model.LegalDocType
+import uz.hamroh.app.model.SortOption
+import uz.hamroh.app.model.UserTab
+import uz.hamroh.app.model.WizardDraft
+import uz.hamroh.app.model.WizardTimeMode
+
+class HamrohUnitTests {
+
+  @Test
+  fun phoneToEmail_formatsCanonicalPhoneEmail() {
+    assertEquals("998901234567@phone.hamroh.uz", AuthHelpers.phoneToEmail("901234567"))
+    assertEquals("998901234567@phone.hamroh.uz", AuthHelpers.phoneToEmail("+998 90 123-45-67"))
+  }
+
+  @Test
+  fun mapAuthError_mapsGoTrueCodesToExistingErrorCodes() {
+    assertEquals(
+      AuthErrorCode.INVALID_CREDENTIALS,
+      AuthHelpers.mapAuthError("invalid_credentials", "Invalid login credentials", 400),
+    )
+    assertEquals(
+      AuthErrorCode.ALREADY_REGISTERED,
+      AuthHelpers.mapAuthError("user_already_exists", "User already registered", 422),
+    )
+    assertEquals(
+      AuthErrorCode.SHORT_PASSWORD,
+      AuthHelpers.mapAuthError("weak_password", "Password should be at least 6 characters", 422),
+    )
+  }
+
+  @Test
+  fun wizardDraftToListingAnswers_mapsDateOnlyAndLuggage() {
+    val draft =
+      WizardDraft(
+        fromReg = "Qashqadaryo",
+        fromDist = "Kitob tumani",
+        toReg = "Samarqand",
+        toDist = "Samarqand shahri",
+        dateISO = "2026-12-10",
+        timeMode = WizardTimeMode.DATE_ONLY,
+        time = "09:30",
+        seats = 3,
+        price = 70000,
+        luggage = "Bagaj yo‘q",
+        pickup = "Markaz",
+        dropoff = "Registon",
+      )
+    val answers = ListingFlow.wizardDraftToListingAnswers(draft, AppMode.DRIVER)
+    assertTrue(answers.isDriver)
+    assertEquals("date_only", answers.departureCondition)
+    assertNull(answers.tripTime)
+    assertEquals("none", answers.luggage)
+    assertFalse(answers.luggageOk)
+    assertEquals(210000, answers.offeredTotalPrice)
+  }
+
+  @Test
+  fun adminLogic_enforcesRbacAndDebugGating() {
+    val financePages = AdminLogic.visibleAdminPages(AdminRole.FINANCE, isDebug = true)
+    assertEquals(listOf(AdminPage.PANEL, AdminPage.FINANCE), financePages)
+
+    val releaseSuperPages = AdminLogic.visibleAdminPages(AdminRole.SUPER_ADMIN, isDebug = false)
+    assertFalse(AdminPage.LAB in releaseSuperPages)
+    assertTrue(AdminPage.SETTINGS in releaseSuperPages)
+
+    val debugSuperPages = AdminLogic.visibleAdminPages(AdminRole.SUPER_ADMIN, isDebug = true)
+    assertTrue(AdminPage.LAB in debugSuperPages)
+
+    assertEquals(emptyList<AdminPage>(), AdminLogic.visibleAdminPages(AdminRole.NONE, isDebug = true))
+  }
+
+  @Test
+  fun geoGroupDistricts_groupsAndDeduplicatesOrderedRegions() {
+    val rows =
+      listOf(
+        GeoDistrictDto(id = "2", name = "Kitob tumani", regionId = 2, regionName = "Qashqadaryo"),
+        GeoDistrictDto(id = "1", name = "Samarqand shahri", regionId = 1, regionName = "Samarqand"),
+        GeoDistrictDto(id = "3", name = "Qarshi shahri", regionId = 2, regionName = "Qashqadaryo"),
+      )
+    val grouped = Geo.groupDistricts(rows)
+    assertEquals(listOf("Samarqand", "Qashqadaryo"), grouped.keys.toList())
+    assertEquals(listOf("Kitob tumani", "Qarshi shahri"), grouped["Qashqadaryo"])
+  }
+
+  @Test
+  fun dtoMappers_mapTripBookingProposalMessageAndNotification() {
+    val trip =
+      TripDto(
+        id = "trip_1",
+        driverId = "drv_1",
+        fromRegion = "Qashqadaryo",
+        fromDistrict = "Kitob tumani",
+        toRegion = "Samarqand",
+        toDistrict = "Samarqand shahri",
+        tripDate = "2026-12-10",
+        tripTime = "09:30:00",
+        seats = 4,
+        pricePerSeat = 65000,
+        luggageOk = true,
+      ).toUi(
+        profile = PublicProfileDto(id = "drv_1", fullName = "Sardor Aliyev", ratingAvg = 4.9, ratingCount = 12, carInfo = "Cobalt"),
+        takenSeats = 1,
+      )
+    assertEquals("09:30", trip.time)
+    assertEquals(930, trip.sort)
+    assertEquals("SA", trip.init)
+    assertEquals(1, trip.taken)
+
+    val booking =
+      BookingDto(
+        id = "b_1",
+        driverId = "drv_1",
+        passengerId = "pas_1",
+        initiatedBy = "pas_1",
+        fromDistrict = "Kitob tumani",
+        toDistrict = "Samarqand shahri",
+        tripDate = "2026-12-10",
+        tripTime = "09:30",
+        passengers = 2,
+        pricePerSeat = 65000,
+        status = "draft",
+      ).toUi(
+        currentUserId = "drv_1",
+        counterpartyProfile = PublicProfileDto(id = "pas_1", fullName = "Kamola"),
+        tripInfo = null,
+        requestInfo = null,
+      )
+    assertTrue(booking.isIncomingDraft)
+    assertEquals("Haydovchi", booking.role)
+    assertEquals("Kutilmoqda", booking.status)
+
+    val proposalMsg =
+      MessageDto(
+        id = "m_1",
+        bookingId = "b_1",
+        senderId = "pas_1",
+        body = "60 000 so‘mga boramizmi?",
+        kind = "proposal",
+        proposedPrice = 60000,
+        proposalStatus = "pending",
+        createdAt = "2026-12-08T10:15:00Z",
+      ).toUi(currentUserId = "drv_1")
+    assertFalse(proposalMsg.fromMe)
+    assertEquals("proposal", proposalMsg.kind)
+    assertEquals(60000, proposalMsg.proposedPrice)
+    assertEquals("pending", proposalMsg.proposalStatus)
+
+    val notif =
+      RemoteNotificationItem(
+        id = "n_1",
+        userId = "drv_1",
+        iconName = "chat",
+        title = "Yangi xabar",
+        body = "Narx taklifi keldi",
+        targetTab = "MESSAGES",
+        read = false,
+        createdAt = "2026-12-08T10:15:00Z",
+      ).toUi()
+    assertEquals(UserTab.MESSAGES, notif.targetTab)
+  }
+
+  @Test
+  fun homeSearch_filtersAvailableSeatsAndSorts() {
+    val t1 =
+      TripDto("1", "d1", "R1", "Kitob", "R2", "Samarqand", "2026-12-10", "10:00", "scheduled", 4, 80000)
+        .toUi(PublicProfileDto("d1", "A", 4.5, 5), 1)
+    val t2 =
+      TripDto("2", "d2", "R1", "Kitob", "R2", "Samarqand", "2026-12-10", "08:00", "scheduled", 2, 55000)
+        .toUi(PublicProfileDto("d2", "B", 4.9, 9), 1)
+
+    val res1 = HomeSearch.filterAndSortTrips(listOf(t1, t2), "Kitob", "Samarqand", "2026-12-10", 2, SortOption.CHEAPEST)
+    assertEquals(listOf("1"), res1.map { it.id })
+
+    val res2 = HomeSearch.filterAndSortTrips(listOf(t1, t2), "Kitob", "Samarqand", "2026-12-10", 1, SortOption.EARLIEST)
+    assertEquals(listOf("2", "1"), res2.map { it.id })
+  }
+
+  @Test
+  fun legalRepo_blocksDraftActivationWhenPlaceholdersExist() {
+    val repo = HamrohLegalRepository { 1_765_152_000_000L }
+    val docs = repo.initialDocuments()
+    val termsDraft = docs.first { it.type == LegalDocType.TERMS_OF_SERVICE }
+    assertTrue(HamrohLegalContent.containsUnresolvedPlaceholders(termsDraft.fullText))
+    val (reviewRes, _, _) = repo.markDocumentReviewed(AdminRole.SUPER_ADMIN, termsDraft.id, docs, repo.initialAuditLogs())
+    assertFalse(reviewRes.ok)
+  }
+
+  @Test
+  fun normalizeTime24_acceptsSingleDigitHourAndRejectsOutOfRange() {
+    assertEquals("09:30", uz.hamroh.app.domain.InputFormat.normalizeTime24("9:30"))
+    assertEquals("09:30", uz.hamroh.app.domain.InputFormat.normalizeTime24("930"))
+    assertEquals("23:59", uz.hamroh.app.domain.InputFormat.normalizeTime24("23:59"))
+    assertEquals("", uz.hamroh.app.domain.InputFormat.normalizeTime24("99:99"))
+    assertEquals("", uz.hamroh.app.domain.InputFormat.normalizeTime24("25:00"))
+    assertEquals("", uz.hamroh.app.domain.InputFormat.normalizeTime24("12:60"))
+  }
+
+  @Test
+  fun listingFlow_validatesRegionPastDateAndFullDraft() {
+    val valid =
+      WizardDraft(
+        fromReg = "Qashqadaryo",
+        fromDist = "Kitob tumani",
+        toReg = "Samarqand",
+        toDist = "Samarqand shahri",
+        dateISO = "2026-12-10",
+        time = "9:30",
+        seats = 2,
+        price = 50000,
+      )
+    assertNull(ListingFlow.validateAll(valid, todayIso = "2026-12-09"))
+    assertTrue(ListingFlow.validateStep(1, valid.copy(fromReg = ""), todayIso = "2026-12-09") != null)
+    assertTrue(ListingFlow.validateStep(2, valid.copy(dateISO = "2026-12-08"), todayIso = "2026-12-09") != null)
+    assertTrue(ListingFlow.validateStep(2, valid.copy(time = "99:99"), todayIso = "2026-12-09") != null)
+    assertTrue(ListingFlow.validateStep(3, valid.copy(price = 500), todayIso = "2026-12-09") != null)
+  }
+
+  @Test
+  fun homeSearch_excludesOwnTripsAndRequests() {
+    val ownTrip =
+      TripDto("1", "me", "R1", "Kitob", "R2", "Samarqand", "2026-12-10", "08:00", "scheduled", 4, 60000)
+        .toUi(PublicProfileDto("me", "Me", 5.0, 1), 0)
+    val otherTrip =
+      TripDto("2", "other", "R1", "Kitob", "R2", "Samarqand", "2026-12-10", "09:00", "scheduled", 4, 60000)
+        .toUi(PublicProfileDto("other", "Other", 4.8, 3), 0)
+
+    val filtered =
+      HomeSearch.filterAndSortTrips(
+        trips = listOf(ownTrip, otherTrip),
+        fromDist = "Kitob",
+        toDist = "Samarqand",
+        dateISO = "2026-12-10",
+        party = 1,
+        sortBy = SortOption.EARLIEST,
+        currentUserId = "me",
+      )
+    assertEquals(listOf("2"), filtered.map { it.id })
+
+    val ownReq =
+      uz.hamroh.app.model.PassengerRequestItem(
+        id = "r1",
+        passengerId = "me",
+        passengerName = "Me",
+        rating = 5.0,
+        reviewCount = 0,
+        route = "Kitob → Samarqand",
+        dateLabel = "10-dekabr",
+        time = "09:00",
+        party = 1,
+        totalPrice = 50000,
+        luggage = "Kichik bagaj",
+      )
+    val otherReq = ownReq.copy(id = "r2", passengerId = "other", passengerName = "Other")
+    val filteredReqs = HomeSearch.filterPassengerRequests(listOf(ownReq, otherReq), "Kitob", "Samarqand", currentUserId = "me")
+    assertEquals(listOf("r2"), filteredReqs.map { it.id })
+  }
+
+  @Test
+  fun geoDistrictDto_decodesNumericIdAndCoercesNullDefaults() {
+    val apiJson = uz.hamroh.app.data.remote.SupabaseApi().json
+    val geoRaw = """[{"id":101,"name":"Kitob tumani","region_id":"2","region_name":"Qashqadaryo"}]"""
+    val districts = apiJson.decodeFromString<List<GeoDistrictDto>>(geoRaw)
+    assertEquals(1, districts.size)
+    assertEquals("101", districts.first().id)
+    assertEquals(2, districts.first().regionId)
+    assertEquals("Qashqadaryo", districts.first().regionName)
+
+    val tripRaw = """[{"id":"t1","driver_id":"d1","from_region":"R1","from_district":"Kitob","to_region":"R2","to_district":"Samarqand","trip_date":"2026-12-10","luggage_ok":null,"seats":2,"price_per_seat":50000}]"""
+    val trips = apiJson.decodeFromString<List<TripDto>>(tripRaw)
+    assertEquals(1, trips.size)
+    assertTrue(trips.first().luggageOk)
+  }
+
+  @Test
+  fun uzbekistanGeoCoords_resolvesDistrictsAndDistanceKm() {
+    val kitob = UzbekistanGeoCoords.resolve("Qashqadaryo", "Kitob tumani")
+    val sam = UzbekistanGeoCoords.resolve("Samarqand", "Samarqand shahri")
+    val dist = UzbekistanGeoCoords.distanceKm(kitob, sam)
+    assertTrue("Expected Kitob-Samarqand ~55-70 km, got $dist", dist in 45..80)
+
+    val (routeFrom, routeTo) = UzbekistanGeoCoords.resolveRoute("Toshkent shahri → Buxoro shahri")
+    val longDist = UzbekistanGeoCoords.distanceKm(routeFrom, routeTo)
+    assertTrue("Expected Tashkent-Bukhara > 400 km, got $longDist", longDist > 400)
+  }
+
+  @Test
+  fun driverAnalytics_computesGrossCommissionNetAndBuckets() {
+    val bookings =
+      listOf(
+        BookingItem("1", "Haydovchi", route = "Kitob → Samarqand", date = "9-dek", time = "09:00", party = 2, price = 100000, status = "Yakunlandi", rawStatus = "completed"),
+        BookingItem("2", "Haydovchi", route = "Kitob → Samarqand", date = "10-dek", time = "10:00", party = 1, price = 60000, status = "Yakunlandi", rawStatus = "completed"),
+        BookingItem("3", "Haydovchi", route = "Toshkent → Samarqand", date = "10-dek", time = "12:00", party = 1, price = 80000, status = "Safarda", rawStatus = "in_progress"),
+        BookingItem("4", "Haydovchi", route = "Toshkent → Samarqand", date = "10-dek", time = "14:00", party = 1, price = 50000, status = "Bekor", rawStatus = "cancelled"),
+      )
+    val summary = DriverAnalytics.compute(bookings, commissionPercent = 10.0)
+    assertEquals(2, summary.completedCount)
+    assertEquals(1, summary.activeCount)
+    assertEquals(160000, summary.grossEarningsSum)
+    assertEquals(16000, summary.estimatedCommissionSum)
+    assertEquals(144000, summary.netEarningsSum)
+    assertEquals(80000, summary.averageTripFare)
+    assertEquals(67, summary.completionRatePercent)
+    assertEquals(2, summary.buckets.size)
+  }
+}

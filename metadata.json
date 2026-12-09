@@ -1,0 +1,6 @@
+{
+  "name": "Hamroh Driver",
+  "description": "Haydovchilar uchun shaharlararo safarlar — safar e’lonlari, yo‘lovchi so‘rovlari va bandlovlarni boshqarish ilovasi",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
