@@ -93,6 +93,7 @@ fun EarningsChartCard(
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.weight(1f).padding(end = 8.dp),
         ) {
           Icon(Icons.Outlined.BarChart, contentDescription = title, tint = MaterialTheme.colorScheme.primary)
           Text(

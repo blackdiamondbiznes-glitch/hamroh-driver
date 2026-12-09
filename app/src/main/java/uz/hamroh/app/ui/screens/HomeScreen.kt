@@ -742,7 +742,7 @@ private fun DriverKpiCard(
     modifier = modifier.testTag("driver_kpi_$label"),
   ) {
     Column(
-      modifier = Modifier.padding(14.dp),
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
       verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       Text(
@@ -750,16 +750,21 @@ private fun DriverKpiCard(
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.ExtraBold,
         color = MaterialTheme.colorScheme.primary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
       Text(
         text = label,
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
     }
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PassengerRequestCard(
   req: PassengerRequestItem,
@@ -812,7 +817,7 @@ private fun PassengerRequestCard(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Top,
       ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Text(
             text = "${req.dateLabel} · ${req.time}",
             style = MaterialTheme.typography.labelSmall,
@@ -851,13 +856,19 @@ private fun PassengerRequestCard(
 
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-      Row(
+      FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Column {
-          Text(req.passengerName, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        Column(modifier = Modifier.padding(end = 8.dp)) {
+          Text(
+            text = req.passengerName,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
           HamrohRatingBadge(
             rating = req.rating,
             countText = req.reviewCount.toString(),

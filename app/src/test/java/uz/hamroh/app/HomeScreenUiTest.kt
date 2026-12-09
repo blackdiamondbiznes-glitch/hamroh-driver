@@ -63,7 +63,9 @@ import uz.hamroh.app.model.LegalAuditEntry
 import uz.hamroh.app.model.LegalDocType
 import uz.hamroh.app.model.LegalDocumentVersion
 import uz.hamroh.app.model.PassengerRequestItem
+import uz.hamroh.app.model.UserTab
 import uz.hamroh.app.model.WizardDraft
+import uz.hamroh.app.ui.components.HamrohBottomNav
 import uz.hamroh.app.ui.screens.HomeScreen
 import uz.hamroh.app.ui.theme.HamrohTheme
 import uz.hamroh.app.viewmodel.HamrohViewModel
@@ -147,6 +149,47 @@ class HomeScreenUiTest {
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("driver_filter_from_field").performScrollTo().assertIsDisplayed()
     composeRule.onNodeWithTag("driver_filter_to_field").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun homeAndBottomNav_fitInsideCompact320dpPhoneWithoutClipping() = runTest {
+    val vm = HamrohViewModel(UiTestDataSource(), aiService = UiTestAiService())
+    advanceUntilIdle()
+    vm.switchAuthMode(AuthMode.LOGIN)
+    vm.updateAuthPhone("901112233")
+    vm.updateAuthPassword("secret123")
+    vm.submitAuth()
+    advanceUntilIdle()
+
+    composeRule.setContent {
+      val uiState by vm.uiState.collectAsState()
+      HamrohTheme(darkTheme = false) {
+        androidx.compose.foundation.layout.Column(modifier = Modifier.width(320.dp)) {
+          Box(modifier = Modifier.weight(1f)) {
+            HomeScreen(
+              state = uiState,
+              viewModel = vm,
+              isDesktop = false,
+              isDriverDebt = false,
+            )
+          }
+          HamrohBottomNav(activeTab = UserTab.HOME, onSelectTab = {})
+        }
+      }
+    }
+
+    listOf("home_ai_rank_button", "driver_requests_all_chip", "driver_requests_filter_toggle", "send_offer_req_1")
+      .forEach { tag ->
+        val node = composeRule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+        val bounds = node.getUnclippedBoundsInRoot()
+        assertTrue("$tag right edge (${bounds.right}) exceeds 320.dp", bounds.right <= 320.dp + 1.dp)
+        assertTrue("$tag left edge (${bounds.left}) clipped below 0.dp", bounds.left >= (-1).dp)
+      }
+
+    UserTab.entries.forEach { tab ->
+      val navBounds = composeRule.onNodeWithTag("bottom_nav_${tab.name.lowercase()}").assertIsDisplayed().getUnclippedBoundsInRoot()
+      assertTrue("${tab.name} right edge (${navBounds.right}) exceeds 320.dp", navBounds.right <= 320.dp + 1.dp)
+    }
   }
 }
 
