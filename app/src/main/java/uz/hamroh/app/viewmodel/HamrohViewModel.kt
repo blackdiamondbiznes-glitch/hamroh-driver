@@ -78,6 +78,7 @@ import uz.hamroh.app.domain.DriverAnalytics
 import uz.hamroh.app.domain.DriverAnalyticsSummary
 import uz.hamroh.app.domain.UzbekistanGeoCoords
 import uz.hamroh.app.model.DriverDashboardSnapshot
+import uz.hamroh.app.model.ThemePreference
 import uz.hamroh.app.model.authStrings
 
 object HamrohRepositoryProvider {
@@ -108,7 +109,9 @@ data class HamrohUiState(
   val isAuthenticated: Boolean = false,
   val currentUserId: String = "",
   val adminRole: AdminRole = AdminRole.NONE,
+  val themePreference: ThemePreference = ThemePreference.SYSTEM,
   val isDark: Boolean = false,
+  val languagePreference: AppLanguage? = null,
   val language: AppLanguage = AppLanguage.UZ,
   val authMode: AuthMode = AuthMode.REGISTER,
   val authName: String = "",
@@ -224,6 +227,7 @@ data class HamrohUiState(
   val aiRequestHighlights: Map<String, RequestPriorityHighlight> = emptyMap(),
   val aiRankingLoading: Boolean = false,
   val aiRankingError: String? = null,
+  val aiRankingNotice: String? = null,
   val aiSortRequestsActive: Boolean = false,
   val chatTranslations: Map<String, String> = emptyMap(),
   val translatingMessageId: String? = null,
@@ -232,6 +236,7 @@ data class HamrohUiState(
   val chatAiRepliesLoading: Boolean = false,
   val chatAiRepliesError: String? = null,
   val profileAiInsight: String = "",
+  val profileAiNotice: String? = null,
   val profileAiLoading: Boolean = false,
   val profileAiError: String? = null,
 ) {
@@ -284,10 +289,17 @@ class HamrohViewModel(
   private val aiService: DriverAiDataSource = FirebaseDriverAiService(),
 ) : ViewModel() {
 
+  private var lastSystemDark: Boolean = repository.getSystemDarkTheme()
+  private var lastSystemLanguage: AppLanguage = repository.getSystemLanguage()
+
   private val _uiState =
     MutableStateFlow(
       HamrohUiState(
         isServerConfigured = repository.isServerConfigured(),
+        themePreference = ThemePreference.SYSTEM,
+        isDark = lastSystemDark,
+        languagePreference = null,
+        language = lastSystemLanguage,
         legalDocuments = legalRepository.initialDocuments(),
         legalAuditLogs = legalRepository.initialAuditLogs(),
       )
@@ -309,9 +321,23 @@ class HamrohViewModel(
 
   private fun bootstrap() {
     viewModelScope.launch {
-      val savedDark = repository.getSavedDarkTheme()
-      val savedLang = repository.getSavedLanguage()
-      _uiState.update { it.copy(isDark = savedDark, language = savedLang) }
+      val savedThemePref = repository.getSavedThemePreference()
+      val resolvedDark =
+        when (savedThemePref) {
+          ThemePreference.SYSTEM -> lastSystemDark
+          ThemePreference.LIGHT -> false
+          ThemePreference.DARK -> true
+        }
+      val savedLangOverride = repository.getSavedLanguageOverride()
+      val resolvedLang = savedLangOverride ?: lastSystemLanguage
+      _uiState.update {
+        it.copy(
+          themePreference = savedThemePref,
+          isDark = resolvedDark,
+          languagePreference = savedLangOverride,
+          language = resolvedLang,
+        )
+      }
 
       if (!repository.isServerConfigured()) {
         _uiState.update { it.copy(isServerConfigured = false, isInitialLoading = false) }
@@ -398,10 +424,11 @@ class HamrohViewModel(
       profile?.phone?.takeIf { it.isNotBlank() }?.let { InputFormat.formatUzPhoneDisplay(it) }
         ?: fallbackPhone
     val adminRole = AdminRole.fromRaw(profile?.adminRole)
-    val debt = wallet?.debtBalance ?: wallet?.commissionDebt ?: 0
+    val debt = (wallet?.debtBalance ?: wallet?.commissionDebt ?: 0).coerceAtLeast(0)
     val verifState = mapDriverVerifState(profile?.driverStatus, debt)
-    val lang = profile?.language?.let { AppLanguage.fromCode(it) } ?: _uiState.value.language
-    val safeAdminPage = AdminLogic.coerceAllowedPage(_uiState.value.adminPage, adminRole, BuildConfig.DEBUG)
+    val currentState = _uiState.value
+    val lang = currentState.languagePreference ?: lastSystemLanguage
+    val safeAdminPage = AdminLogic.coerceAllowedPage(currentState.adminPage, adminRole, BuildConfig.DEBUG)
     _uiState.update {
       it.copy(
         isAuthenticated = true,
@@ -412,10 +439,10 @@ class HamrohViewModel(
         profileInitials = Format.initialsOf(displayName),
         profilePhone = phoneDisplay,
         carInfo = profile?.carInfo.orEmpty(),
-        averageRating = profile?.ratingAvg ?: 5.0,
-        ratingCount = profile?.ratingCount ?: 0,
-        walletBonusBalance = wallet?.bonusBalance ?: 0,
-        walletPersonalBalance = wallet?.personalBalance ?: 0,
+        averageRating = (profile?.ratingAvg ?: 5.0).coerceIn(0.0, 5.0),
+        ratingCount = (profile?.ratingCount ?: 0).coerceAtLeast(0),
+        walletBonusBalance = (wallet?.bonusBalance ?: 0).coerceAtLeast(0),
+        walletPersonalBalance = (wallet?.personalBalance ?: 0).coerceAtLeast(0),
         walletDebt = debt,
         driverVerifState = verifState,
         language = lang,
@@ -519,22 +546,64 @@ class HamrohViewModel(
       }
   }
 
-  fun toggleTheme() {
-    val nextDark = !_uiState.value.isDark
-    _uiState.update { it.copy(isDark = nextDark) }
-    viewModelScope.launch { repository.saveDarkTheme(nextDark) }
+  fun setThemePreference(preference: ThemePreference) {
+    val resolvedDark =
+      when (preference) {
+        ThemePreference.SYSTEM -> lastSystemDark
+        ThemePreference.LIGHT -> false
+        ThemePreference.DARK -> true
+      }
+    _uiState.update { it.copy(themePreference = preference, isDark = resolvedDark) }
+    viewModelScope.launch { repository.saveThemePreference(preference) }
   }
 
-  fun setLanguage(language: AppLanguage) {
+  fun toggleTheme() {
+    val nextPref = if (_uiState.value.isDark) ThemePreference.LIGHT else ThemePreference.DARK
+    setThemePreference(nextPref)
+  }
+
+  fun syncSystemTheme(systemIsDark: Boolean) {
+    lastSystemDark = systemIsDark
     _uiState.update { s ->
-      val localizedError = s.authErrorCode?.let { code -> authStrings(language).errorText(code) }
+      if (s.themePreference == ThemePreference.SYSTEM && s.isDark != systemIsDark) {
+        s.copy(isDark = systemIsDark)
+      } else {
+        s
+      }
+    }
+  }
+
+  fun setLanguagePreference(language: AppLanguage?) {
+    val resolvedLanguage = language ?: lastSystemLanguage
+    _uiState.update { s ->
+      val localizedError = s.authErrorCode?.let { code -> authStrings(resolvedLanguage).errorText(code) }
       s.copy(
-        language = language,
+        languagePreference = language,
+        language = resolvedLanguage,
         authError = localizedError ?: s.authError,
       )
     }
     val uid = _uiState.value.currentUserId.takeIf { it.isNotBlank() }
-    viewModelScope.launch { repository.saveLanguage(language, uid) }
+    viewModelScope.launch { repository.saveLanguageOverride(language, uid) }
+  }
+
+  fun setLanguage(language: AppLanguage) {
+    setLanguagePreference(language)
+  }
+
+  fun syncSystemLanguage(systemLanguage: AppLanguage) {
+    lastSystemLanguage = systemLanguage
+    _uiState.update { s ->
+      if (s.languagePreference == null && s.language != systemLanguage) {
+        val localizedError = s.authErrorCode?.let { code -> authStrings(systemLanguage).errorText(code) }
+        s.copy(
+          language = systemLanguage,
+          authError = localizedError ?: s.authError,
+        )
+      } else {
+        s
+      }
+    }
   }
 
   // ---- Auth ----
@@ -729,10 +798,13 @@ class HamrohViewModel(
           wizardAiSuggestion = null,
           wizardAiError = null,
           aiRequestHighlights = emptyMap(),
+          aiRankingNotice = null,
+          aiRankingError = null,
           aiSortRequestsActive = false,
           chatTranslations = emptyMap(),
           chatAiReplies = emptyList(),
           profileAiInsight = "",
+          profileAiNotice = null,
           profileAiError = null,
           focusedMapRequestId = null,
           showFullMapModal = false,
@@ -864,16 +936,16 @@ class HamrohViewModel(
     if (uid.isNotBlank()) {
       val profile = profileDef.await()
       val wallet = walletDef.await()
-      val debt = wallet?.debtBalance ?: wallet?.commissionDebt ?: 0
+      val debt = (wallet?.debtBalance ?: wallet?.commissionDebt ?: 0).coerceAtLeast(0)
       val verif = mapDriverVerifState(profile?.driverStatus, debt)
       _uiState.update { s ->
         s.copy(
-          walletBonusBalance = wallet?.bonusBalance ?: s.walletBonusBalance,
-          walletPersonalBalance = wallet?.personalBalance ?: s.walletPersonalBalance,
+          walletBonusBalance = (wallet?.bonusBalance ?: s.walletBonusBalance).coerceAtLeast(0),
+          walletPersonalBalance = (wallet?.personalBalance ?: s.walletPersonalBalance).coerceAtLeast(0),
           walletDebt = debt,
           carInfo = profile?.carInfo ?: s.carInfo,
-          averageRating = profile?.ratingAvg ?: s.averageRating,
-          ratingCount = profile?.ratingCount ?: s.ratingCount,
+          averageRating = (profile?.ratingAvg ?: s.averageRating).coerceIn(0.0, 5.0),
+          ratingCount = (profile?.ratingCount ?: s.ratingCount).coerceAtLeast(0),
           driverVerifState = verif,
           adminRole = AdminRole.fromRaw(profile?.adminRole),
         )
@@ -892,6 +964,9 @@ class HamrohViewModel(
         threads = uiThreads,
         activeThreadId = nextActiveThread,
         notifications = notifs,
+        aiRankingNotice = if (uiRequests.isNotEmpty()) null else it.aiRankingNotice,
+        profileAiNotice =
+          if (uiBookings.any { b -> b.rawStatus == "completed" }) null else it.profileAiNotice,
       )
     }
 
@@ -1296,11 +1371,23 @@ class HamrohViewModel(
   }
 
   fun toggleDriverRequestsRouteOnly() {
-    _uiState.update { it.copy(driverRequestsRouteOnly = !it.driverRequestsRouteOnly) }
+    _uiState.update {
+      it.copy(
+        driverRequestsRouteOnly = !it.driverRequestsRouteOnly,
+        aiRankingNotice = null,
+        aiRankingError = null,
+      )
+    }
   }
 
   fun setDriverRequestsRouteOnly(routeOnly: Boolean) {
-    _uiState.update { it.copy(driverRequestsRouteOnly = routeOnly) }
+    _uiState.update {
+      it.copy(
+        driverRequestsRouteOnly = routeOnly,
+        aiRankingNotice = null,
+        aiRankingError = null,
+      )
+    }
   }
 
   // ---- Route & Date Pickers ----
@@ -1316,8 +1403,8 @@ class HamrohViewModel(
   fun pickRouteDistrict(reg: String, dist: String) {
     _uiState.update { s ->
       when (s.routePickerSide) {
-        "from" -> s.copy(fromReg = reg, fromDist = dist, routePickerSide = null)
-        "to" -> s.copy(toReg = reg, toDist = dist, routePickerSide = null)
+        "from" -> s.copy(fromReg = reg, fromDist = dist, routePickerSide = null, aiRankingNotice = null)
+        "to" -> s.copy(toReg = reg, toDist = dist, routePickerSide = null, aiRankingNotice = null)
         "wizard_from" ->
           s.copy(
             wizardDraft = s.wizardDraft.copy(fromReg = reg, fromDist = dist),
@@ -2378,11 +2465,25 @@ class HamrohViewModel(
     if (s.aiRankingLoading) return
     val visible = s.filteredPassengerRequests
     if (visible.isEmpty()) {
+      val notice =
+        if (s.driverRequestsRouteOnly && s.passengerRequests.isNotEmpty()) {
+          "Tanlangan yo‘nalishda hozircha faol so‘rovlar (0 ta) topilmadi. «Barchasi» filtriga o‘ting yoki yo‘nalishni almashtiring."
+        } else {
+          "Hozircha faol yo‘lovchi so‘rovlari (0 ta) mavjud emas. Birozdan so‘ng yangilang yoki safar e’lonini joylang."
+        }
+      _uiState.update {
+        it.copy(
+          aiRankingLoading = false,
+          aiRankingError = null,
+          aiRankingNotice = notice,
+          aiSortRequestsActive = false,
+        )
+      }
       showToast("Saralash uchun faol so‘rovlar yo‘q")
       return
     }
     viewModelScope.launch {
-      _uiState.update { it.copy(aiRankingLoading = true, aiRankingError = null) }
+      _uiState.update { it.copy(aiRankingLoading = true, aiRankingError = null, aiRankingNotice = null) }
       try {
         val highlights =
           aiService.rankPassengerRequests(
@@ -2398,6 +2499,8 @@ class HamrohViewModel(
             aiRequestHighlights = highlights.associateBy { h -> h.requestId },
             aiSortRequestsActive = highlights.isNotEmpty(),
             aiRankingError = null,
+            aiRankingNotice =
+              if (highlights.isEmpty()) "AI bu so‘rovlar bo‘yicha alohida ustuvorlik topmadi." else null,
           )
         }
       } catch (e: TimeoutCancellationException) {
@@ -2417,7 +2520,7 @@ class HamrohViewModel(
   }
 
   fun toggleAiSortRequests(active: Boolean) {
-    _uiState.update { it.copy(aiSortRequestsActive = active) }
+    _uiState.update { it.copy(aiSortRequestsActive = active, aiRankingNotice = null) }
   }
 
   fun translateChatMessage(messageIdKey: String, messageText: String) {
@@ -2491,8 +2594,28 @@ class HamrohViewModel(
     val s = _uiState.value
     if (s.profileAiLoading) return
     val summary = s.analyticsSummary
+    if (summary.completedCount <= 0) {
+      _uiState.update {
+        it.copy(
+          profileAiLoading = false,
+          profileAiError = null,
+          profileAiInsight = "",
+          profileAiNotice =
+            "Hozircha yakunlangan safarlar (0 ta) mavjud emas. Ilk safaringizni yakunlaganingizdan so‘ng AI tizimi sof daromad, komissiya va eng foydali yo‘nalishlar bo‘yicha batafsil tahlil beradi.",
+        )
+      }
+      showToast("Tahlil uchun yakunlangan safarlar yo‘q")
+      return
+    }
     viewModelScope.launch {
-      _uiState.update { it.copy(profileAiLoading = true, profileAiError = null, profileAiInsight = "") }
+      _uiState.update {
+        it.copy(
+          profileAiLoading = true,
+          profileAiError = null,
+          profileAiNotice = null,
+          profileAiInsight = "",
+        )
+      }
       try {
         val full =
           aiService.streamDriverEarningsInsight(
@@ -2508,7 +2631,12 @@ class HamrohViewModel(
             },
           )
         _uiState.update {
-          it.copy(profileAiLoading = false, profileAiInsight = full, profileAiError = null)
+          it.copy(
+            profileAiLoading = false,
+            profileAiInsight = full,
+            profileAiNotice = null,
+            profileAiError = null,
+          )
         }
       } catch (e: TimeoutCancellationException) {
         Log.e("HamrohViewModel", "AI profile insights timed out", e)

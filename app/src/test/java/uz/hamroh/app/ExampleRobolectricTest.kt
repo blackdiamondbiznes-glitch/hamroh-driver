@@ -1,7 +1,10 @@
 package uz.hamroh.app
 
 import android.content.Context
+import android.content.res.Configuration
+import android.os.LocaleList
 import androidx.test.core.app.ApplicationProvider
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -24,6 +27,7 @@ import org.robolectric.annotation.Config
 import uz.hamroh.app.ai.DriverAiDataSource
 import uz.hamroh.app.ai.RequestPriorityHighlight
 import uz.hamroh.app.ai.WizardAiSuggestion
+import uz.hamroh.app.data.local.LocalPrefsStore
 import uz.hamroh.app.data.model.AdminDashboardDto
 import uz.hamroh.app.data.model.AdminLogDto
 import uz.hamroh.app.data.model.AdminRowDto
@@ -58,6 +62,7 @@ import uz.hamroh.app.model.LegalAuditEntry
 import uz.hamroh.app.model.LegalDocType
 import uz.hamroh.app.model.LegalDocumentVersion
 import uz.hamroh.app.model.PassengerRequestItem
+import uz.hamroh.app.model.ThemePreference
 import uz.hamroh.app.model.TripsSubTab
 import uz.hamroh.app.model.UserTab
 import uz.hamroh.app.model.WizardDraft
@@ -425,6 +430,144 @@ class ExampleRobolectricTest {
     advanceUntilIdle()
     assertEquals("App Check xatosi", vm.uiState.value.wizardAiError)
   }
+
+  @Test
+  fun emptyRequestsAndZeroTrips_aiButtonsProduceHelpfulNoticesWithoutErrors() = runTest {
+    val fakeRepo = FakeHamrohDataSource(adminRole = null, driverStatus = "approved", debtBalance = 0)
+    fakeRepo.rideRequests = emptyList()
+    fakeRepo.myBookings = mutableListOf()
+    val fakeAi = FakeDriverAiDataSource().apply { shouldThrow = true }
+    val vm = HamrohViewModel(fakeRepo, aiService = fakeAi)
+    advanceUntilIdle()
+
+    vm.switchAuthMode(AuthMode.LOGIN)
+    vm.updateAuthPhone("901112233")
+    vm.updateAuthPassword("secret123")
+    vm.submitAuth()
+    advanceUntilIdle()
+
+    vm.analyzeHomeRequestsWithAi()
+    advanceUntilIdle()
+    assertNull(vm.uiState.value.aiRankingError)
+    assertFalse(vm.uiState.value.aiSortRequestsActive)
+    assertTrue(!vm.uiState.value.aiRankingNotice.isNullOrBlank())
+
+    vm.generateProfileAiInsights()
+    advanceUntilIdle()
+    assertNull(vm.uiState.value.profileAiError)
+    assertFalse(vm.uiState.value.profileAiLoading)
+    assertEquals("", vm.uiState.value.profileAiInsight)
+    assertTrue(!vm.uiState.value.profileAiNotice.isNullOrBlank())
+  }
+
+  @Test
+  fun appLanguageFromConfiguration_inspectsDeviceLocaleListAndFallsBackToUzbek() {
+    val ruConfig =
+      Configuration().apply {
+        setLocales(LocaleList.forLanguageTags("en-US,ru-RU"))
+      }
+    assertEquals(AppLanguage.RU, AppLanguage.fromConfiguration(ruConfig))
+
+    val kkConfig =
+      Configuration().apply {
+        setLocales(LocaleList.forLanguageTags("kaa-UZ"))
+      }
+    assertEquals(AppLanguage.KK, AppLanguage.fromConfiguration(kkConfig))
+
+    val previousDefault = Locale.getDefault()
+    try {
+      Locale.setDefault(Locale.US)
+      val fallbackConfig =
+        Configuration().apply {
+          setLocales(LocaleList.forLanguageTags("fr-FR,de-DE"))
+        }
+      assertEquals(AppLanguage.UZ, AppLanguage.fromConfiguration(fallbackConfig))
+    } finally {
+      Locale.setDefault(previousDefault)
+    }
+  }
+
+  @Test
+  fun localPrefsStore_defaultsToSystemThemeAndLanguageAndSupportsResetToSystem() = runTest {
+    val base = ApplicationProvider.getApplicationContext<Context>()
+    val nightRuConfig =
+      Configuration(base.resources.configuration).apply {
+        uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
+        setLocales(LocaleList.forLanguageTags("ru-RU"))
+      }
+    val themedContext = base.createConfigurationContext(nightRuConfig)
+    val prefs = LocalPrefsStore(themedContext)
+    prefs.setThemePreference(ThemePreference.SYSTEM)
+    prefs.setLanguageOverride(null)
+
+    assertEquals(ThemePreference.SYSTEM, prefs.getThemePreference())
+    assertTrue(prefs.getIsDark())
+    assertNull(prefs.getLanguageOverride())
+    assertEquals(AppLanguage.RU, prefs.getLanguage())
+
+    prefs.setThemePreference(ThemePreference.LIGHT)
+    assertEquals(ThemePreference.LIGHT, prefs.getThemePreference())
+    assertFalse(prefs.getIsDark())
+
+    prefs.setLanguageOverride(AppLanguage.KK)
+    assertEquals(AppLanguage.KK, prefs.getLanguageOverride())
+    assertEquals(AppLanguage.KK, prefs.getLanguage())
+
+    prefs.setThemePreference(ThemePreference.SYSTEM)
+    prefs.setLanguageOverride(null)
+    assertEquals(ThemePreference.SYSTEM, prefs.getThemePreference())
+    assertTrue(prefs.getIsDark())
+    assertNull(prefs.getLanguageOverride())
+    assertEquals(AppLanguage.RU, prefs.getLanguage())
+  }
+
+  @Test
+  fun viewModel_defaultsToSystemSettingsAndPreservesSystemLanguageAcrossSignIn() = runTest {
+    val fakeRepo =
+      FakeHamrohDataSource(
+        adminRole = null,
+        driverStatus = "approved",
+        systemDark = true,
+        systemLang = AppLanguage.RU,
+      )
+    val vm = HamrohViewModel(fakeRepo, aiService = FakeDriverAiDataSource())
+    advanceUntilIdle()
+
+    assertEquals(ThemePreference.SYSTEM, vm.uiState.value.themePreference)
+    assertTrue(vm.uiState.value.isDark)
+    assertNull(vm.uiState.value.languagePreference)
+    assertEquals(AppLanguage.RU, vm.uiState.value.language)
+
+    // Signing in when server profile defaults to "uz" must not override system language
+    vm.switchAuthMode(AuthMode.LOGIN)
+    vm.updateAuthPhone("901112233")
+    vm.updateAuthPassword("secret123")
+    vm.submitAuth()
+    advanceUntilIdle()
+
+    assertEquals(AppLanguage.RU, vm.uiState.value.language)
+    assertNull(vm.uiState.value.languagePreference)
+
+    // System changes propagate dynamically while in system mode
+    vm.syncSystemTheme(false)
+    vm.syncSystemLanguage(AppLanguage.KK)
+    assertFalse(vm.uiState.value.isDark)
+    assertEquals(AppLanguage.KK, vm.uiState.value.language)
+
+    // Explicit overrides lock out system updates until reset to System
+    vm.setThemePreference(ThemePreference.DARK)
+    vm.setLanguagePreference(AppLanguage.UZ)
+    vm.syncSystemTheme(false)
+    vm.syncSystemLanguage(AppLanguage.RU)
+    assertTrue(vm.uiState.value.isDark)
+    assertEquals(AppLanguage.UZ, vm.uiState.value.language)
+
+    // Returning to System resumes following system state
+    vm.setThemePreference(ThemePreference.SYSTEM)
+    vm.setLanguagePreference(null)
+    assertFalse(vm.uiState.value.isDark)
+    assertEquals(AppLanguage.RU, vm.uiState.value.language)
+  }
 }
 
 private class FakeDriverAiDataSource : DriverAiDataSource {
@@ -495,6 +638,10 @@ private class FakeHamrohDataSource(
   private val adminRole: String?,
   var driverStatus: String? = null,
   var debtBalance: Int = 0,
+  var systemDark: Boolean = false,
+  var systemLang: AppLanguage = AppLanguage.UZ,
+  var storedThemePref: ThemePreference = ThemePreference.SYSTEM,
+  var storedLangOverride: AppLanguage? = null,
 ) : HamrohDataSource {
   var rideRequests: List<RideRequestDto> = emptyList()
   val myTrips: MutableList<TripDto> = mutableListOf()
@@ -509,10 +656,29 @@ private class FakeHamrohDataSource(
 
   override fun isServerConfigured(): Boolean = true
   override fun observeOnline(): Flow<Boolean> = flowOf(true)
-  override suspend fun getSavedDarkTheme(): Boolean = false
-  override suspend fun saveDarkTheme(isDark: Boolean) = Unit
-  override suspend fun getSavedLanguage(): AppLanguage = AppLanguage.UZ
-  override suspend fun saveLanguage(language: AppLanguage, userId: String?) = Unit
+  override fun getSystemDarkTheme(): Boolean = systemDark
+  override fun getSystemLanguage(): AppLanguage = systemLang
+  override suspend fun getSavedThemePreference(): ThemePreference = storedThemePref
+  override suspend fun saveThemePreference(preference: ThemePreference) {
+    storedThemePref = preference
+  }
+  override suspend fun getSavedDarkTheme(): Boolean =
+    when (storedThemePref) {
+      ThemePreference.SYSTEM -> systemDark
+      ThemePreference.LIGHT -> false
+      ThemePreference.DARK -> true
+    }
+  override suspend fun saveDarkTheme(isDark: Boolean) {
+    storedThemePref = if (isDark) ThemePreference.DARK else ThemePreference.LIGHT
+  }
+  override suspend fun getSavedLanguageOverride(): AppLanguage? = storedLangOverride
+  override suspend fun saveLanguageOverride(language: AppLanguage?, userId: String?) {
+    storedLangOverride = language
+  }
+  override suspend fun getSavedLanguage(): AppLanguage = storedLangOverride ?: systemLang
+  override suspend fun saveLanguage(language: AppLanguage, userId: String?) {
+    storedLangOverride = language
+  }
   override suspend fun getCachedDriverSnapshot(userId: String): DriverDashboardSnapshot? = savedSnapshot
   override suspend fun saveCachedDriverSnapshot(userId: String, snapshot: DriverDashboardSnapshot) {
     savedSnapshot = snapshot

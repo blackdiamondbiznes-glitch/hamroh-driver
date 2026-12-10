@@ -43,9 +43,7 @@ import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material3.Button
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -71,6 +69,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import uz.hamroh.app.domain.Format
 import uz.hamroh.app.domain.UzbekistanGeoCoords
@@ -84,6 +83,7 @@ import uz.hamroh.app.model.formatSum
 import uz.hamroh.app.ui.components.HamrohRouteText
 import uz.hamroh.app.ui.theme.HamrohBrand
 import uz.hamroh.app.ui.theme.HamrohSemantic
+import uz.hamroh.app.ui.theme.HamrohThemeTokens
 import uz.hamroh.app.util.LocationAndIntents
 import uz.hamroh.app.viewmodel.HamrohUiState
 import uz.hamroh.app.viewmodel.HamrohViewModel
@@ -245,13 +245,16 @@ private fun CompletedTripReviewCard(
   state: HamrohUiState,
   onOpenReview: () -> Unit,
 ) {
+  val tokens = HamrohThemeTokens.colors
   val routeParts = booking.route.split(" → ")
   val fromPart = routeParts.getOrNull(0) ?: booking.route
   val toPart = routeParts.getOrNull(1) ?: ""
 
-  ElevatedCard(
+  Surface(
     shape = RoundedCornerShape(20.dp),
-    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+    color = tokens.cardSurface,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    shadowElevation = 2.dp,
     modifier = Modifier.fillMaxWidth(),
   ) {
     Column(
@@ -265,13 +268,13 @@ private fun CompletedTripReviewCard(
       ) {
         Surface(
           shape = RoundedCornerShape(100.dp),
-          color = HamrohBrand.TealMint.copy(alpha = 0.16f),
+          color = tokens.successContainer,
         ) {
           Text(
             text = "Yakunlangan safar",
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            color = HamrohBrand.TealDeep,
+            color = tokens.onSuccessContainer,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
           )
         }
@@ -340,10 +343,11 @@ private fun BookingCard(
   onCancelPending: () -> Unit,
   onOpenReview: () -> Unit,
 ) {
+  val tokens = HamrohThemeTokens.colors
   val statusBg =
     when (booking.rawStatus) {
-      "confirmed" -> HamrohBrand.TealMint.copy(alpha = 0.16f)
-      "in_progress" -> Color(0xFFFEF3C7)
+      "confirmed" -> tokens.successContainer
+      "in_progress" -> tokens.warningContainer
       "cancelled" -> MaterialTheme.colorScheme.surfaceContainerHigh
       "completed" -> MaterialTheme.colorScheme.primaryContainer
       "disputed" -> MaterialTheme.colorScheme.errorContainer
@@ -351,8 +355,8 @@ private fun BookingCard(
     }
   val statusFg =
     when (booking.rawStatus) {
-      "confirmed" -> HamrohBrand.TealDeep
-      "in_progress" -> HamrohBrand.AmberDeep
+      "confirmed" -> tokens.onSuccessContainer
+      "in_progress" -> tokens.onWarningContainer
       "cancelled" -> MaterialTheme.colorScheme.onSurfaceVariant
       "disputed" -> MaterialTheme.colorScheme.onErrorContainer
       else -> MaterialTheme.colorScheme.primary
@@ -361,9 +365,11 @@ private fun BookingCard(
   val fromPart = routeParts.getOrNull(0) ?: booking.route
   val toPart = routeParts.getOrNull(1) ?: ""
 
-  ElevatedCard(
+  Surface(
     shape = RoundedCornerShape(18.dp),
-    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+    color = tokens.cardSurface,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    shadowElevation = 2.dp,
     modifier = Modifier.fillMaxWidth().testTag("booking_card_${booking.id}"),
   ) {
     Column(
@@ -579,13 +585,16 @@ private fun MyListingCard(
   onEdit: () -> Unit,
   onCancel: () -> Unit,
 ) {
+  val tokens = HamrohThemeTokens.colors
   val isActive = listing.rawStatus == "active"
   val routeParts = listing.route.split(" → ")
   val fromPart = routeParts.getOrNull(0) ?: listing.route
   val toPart = routeParts.getOrNull(1) ?: ""
-  ElevatedCard(
+  Surface(
     shape = RoundedCornerShape(18.dp),
-    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+    color = tokens.cardSurface,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    shadowElevation = 2.dp,
     modifier = Modifier.fillMaxWidth().testTag("listing_card_${listing.id}"),
   ) {
     Column(
@@ -600,7 +609,7 @@ private fun MyListingCard(
         Surface(
           shape = RoundedCornerShape(100.dp),
           color =
-            if (isActive) HamrohBrand.TealMint.copy(alpha = 0.16f)
+            if (isActive) tokens.successContainer
             else MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
           Text(
@@ -608,7 +617,7 @@ private fun MyListingCard(
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
             color =
-              if (isActive) HamrohBrand.TealDeep
+              if (isActive) tokens.onSuccessContainer
               else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
           )
@@ -675,11 +684,14 @@ fun WizardScreen(
   state: HamrohUiState,
   viewModel: HamrohViewModel,
 ) {
+  val tokens = HamrohThemeTokens.colors
   val d = state.wizardDraft
   val isEditing = state.editingListingId != null
   val commRate = state.commissionPercent / 100.0
   val todayIso = Format.todayIso()
   val tomorrowIso = Format.tomorrowIso()
+  val hasDebt = state.walletDebt > 0 || state.driverVerifState == DriverVerifState.DEBT
+  val canPublishDriverTrip = state.driverVerifState == DriverVerifState.APPROVED && !hasDebt
 
   Column(
     modifier =
@@ -695,7 +707,7 @@ fun WizardScreen(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Column(modifier = Modifier.weight(1f)) {
+      Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
         Text(
           text = if (isEditing) "E’lonni tahrirlash (Haydovchi)" else "Safar e’loni (Haydovchi)",
           style = MaterialTheme.typography.headlineSmall,
@@ -717,21 +729,42 @@ fun WizardScreen(
       } else {
         OutlinedButton(
           onClick = viewModel::usePreviousListing,
+          enabled = canPublishDriverTrip,
           shape = RoundedCornerShape(12.dp),
           modifier = Modifier.testTag("wizard_previous_button"),
         ) {
           Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(16.dp))
           Spacer(modifier = Modifier.width(6.dp))
-          Text("Avvalgidan", fontWeight = FontWeight.SemiBold)
+          Text("Avvalgidan", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
       }
     }
 
-    if (state.driverVerifState != DriverVerifState.APPROVED || state.walletDebt > 0) {
-      val hasDebt = state.walletDebt > 0 || state.driverVerifState == DriverVerifState.DEBT
+    if (!canPublishDriverTrip) {
+      val gateBg =
+        when {
+          hasDebt || state.driverVerifState == DriverVerifState.REJECTED -> MaterialTheme.colorScheme.errorContainer
+          state.driverVerifState == DriverVerifState.PENDING -> tokens.warningContainer
+          else -> tokens.cardSurface
+        }
+      val gateFg =
+        when {
+          hasDebt || state.driverVerifState == DriverVerifState.REJECTED -> MaterialTheme.colorScheme.onErrorContainer
+          state.driverVerifState == DriverVerifState.PENDING -> tokens.onWarningContainer
+          else -> MaterialTheme.colorScheme.onSurface
+        }
+      val gateBorder =
+        when {
+          hasDebt || state.driverVerifState == DriverVerifState.REJECTED ->
+            BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
+          state.driverVerifState == DriverVerifState.PENDING ->
+            BorderStroke(1.dp, tokens.warning.copy(alpha = 0.5f))
+          else -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        }
       Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.errorContainer,
+        color = gateBg,
+        border = gateBorder,
         modifier = Modifier.fillMaxWidth().testTag("wizard_driver_gate_card"),
       ) {
         Column(
@@ -741,41 +774,53 @@ fun WizardScreen(
           Text(
             text =
               when {
-                hasDebt -> "Komissiya qarzi: ${formatSum(state.walletDebt)}"
-                state.driverVerifState == DriverVerifState.PENDING -> "Hujjatlaringiz tekshiruvda"
+                hasDebt -> "Komissiya qarzi: ${formatSum(state.walletDebt.coerceAtLeast(0))}"
+                state.driverVerifState == DriverVerifState.PENDING -> "Hujjatlaringiz tekshirilmoqda"
                 state.driverVerifState == DriverVerifState.REJECTED -> "Ariza rad etilgan · Qayta yuborish kerak"
                 else -> "Haydovchi tasdiqlovi talab etiladi"
               },
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onErrorContainer,
+            color = gateFg,
           )
           Text(
             text =
               when {
                 hasDebt -> "Qarz yopilmaguncha haydovchi safar e’lonini joylab bo‘lmaydi."
                 state.driverVerifState == DriverVerifState.PENDING ->
-                  "Moderatorlar hujjatlaringizni tasdiqlagach safar e’lon qilishingiz mumkin."
+                  "Moderatorlar hujjatlaringizni ko‘rib chiqmoqda. Tasdiqlangach safar e’lon qilishingiz mumkin."
+                state.driverVerifState == DriverVerifState.REJECTED ->
+                  "Avvalgi hujjatlarda noaniqlik aniqlandi. Iltimos, ma’lumotlarni qayta yuboring."
                 else -> "Haydovchi sifatida safar e’lon qilish uchun avval hujjatlarni tasdiqlang."
               },
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onErrorContainer,
+            color =
+              if (state.driverVerifState == DriverVerifState.UNVERIFIED && !hasDebt) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+              } else {
+                gateFg
+              },
           )
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (hasDebt) {
-              TextButton(
-                onClick = { viewModel.setTab(UserTab.PROFILE) },
-                modifier = Modifier.testTag("wizard_go_wallet_button"),
-              ) {
-                Text("Hamyonga o‘tish", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onErrorContainer)
-              }
-            } else if (state.driverVerifState != DriverVerifState.PENDING) {
-              TextButton(
-                onClick = viewModel::openDriverVerifModal,
-                modifier = Modifier.testTag("wizard_open_verif_button"),
-              ) {
-                Text("Hujjatlarni yuborish", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onErrorContainer)
-              }
+          if (hasDebt) {
+            Button(
+              onClick = { viewModel.setTab(UserTab.PROFILE) },
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier.testTag("wizard_go_wallet_button"),
+            ) {
+              Text("Hamyonga o‘tish", fontWeight = FontWeight.Bold)
+            }
+          } else if (state.driverVerifState != DriverVerifState.PENDING) {
+            Button(
+              onClick = viewModel::openDriverVerifModal,
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier.testTag("wizard_open_verif_button"),
+            ) {
+              Text(
+                text =
+                  if (state.driverVerifState == DriverVerifState.REJECTED) "Hujjatlarni qayta yuborish"
+                  else "Hujjatlarni yuborish",
+                fontWeight = FontWeight.Bold,
+              )
             }
           }
         }
@@ -796,7 +841,7 @@ fun WizardScreen(
             Modifier
               .weight(1f)
               .clip(RoundedCornerShape(8.dp))
-              .clickable(enabled = stepNum <= state.wizardStep) {
+              .clickable(enabled = canPublishDriverTrip && stepNum <= state.wizardStep) {
                 viewModel.jumpToWizardStep(stepNum)
               }
               .padding(vertical = 4.dp),
@@ -828,9 +873,11 @@ fun WizardScreen(
       }
     }
 
-    ElevatedCard(
+    Surface(
       shape = RoundedCornerShape(22.dp),
-      colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+      color = tokens.cardSurface,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      shadowElevation = 2.dp,
       modifier = Modifier.fillMaxWidth(),
     ) {
       Column(
@@ -1177,6 +1224,21 @@ fun WizardScreen(
           }
         }
 
+        if (!canPublishDriverTrip) {
+          Text(
+            text =
+              when {
+                hasDebt -> "E’lon joylash uchun avval hamyondagi komissiya qarzini yoping."
+                state.driverVerifState == DriverVerifState.PENDING ->
+                  "Hujjatlaringiz tekshiruvdan o‘tgach davom etish tugmasi ochiladi."
+                else -> "Davom etishdan oldin yuqoridagi tugma orqali haydovchi hujjatlarini yuboring."
+              },
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("wizard_gate_hint"),
+          )
+        }
+
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1192,7 +1254,7 @@ fun WizardScreen(
           }
           Button(
             onClick = { viewModel.wizardStep(1) },
-            enabled = !state.isPublishingWizard,
+            enabled = canPublishDriverTrip && !state.isPublishingWizard,
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.weight(1f).height(48.dp).testTag("wizard_next_button"),
           ) {

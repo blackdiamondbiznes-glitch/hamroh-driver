@@ -1,6 +1,7 @@
 package uz.hamroh.app.data.local
 
 import android.content.Context
+import android.content.res.Configuration
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -13,7 +14,7 @@ import kotlinx.serialization.json.Json
 import uz.hamroh.app.data.model.GeoDistrictDto
 import uz.hamroh.app.model.AppLanguage
 import uz.hamroh.app.model.DriverDashboardSnapshot
-import uz.hamroh.app.model.LegalAcceptanceRecord
+import uz.hamroh.app.model.ThemePreference
 
 private val Context.hamrohPrefsDataStore by preferencesDataStore(name = "hamroh_prefs")
 
@@ -24,24 +25,75 @@ class LocalPrefsStore(private val context: Context) {
     coerceInputValues = true
   }
 
+  fun isSystemDark(): Boolean =
+    (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+      Configuration.UI_MODE_NIGHT_YES
+
+  fun systemLanguage(): AppLanguage = AppLanguage.fromContext(context)
+
+  val themePreferenceFlow: Flow<ThemePreference> =
+    context.hamrohPrefsDataStore.data.map { prefs ->
+      val modeCode = prefs[KEY_THEME_MODE]
+      if (!modeCode.isNullOrBlank()) {
+        ThemePreference.fromCode(modeCode)
+      } else {
+        when (prefs[KEY_IS_DARK]) {
+          true -> ThemePreference.DARK
+          false -> ThemePreference.LIGHT
+          null -> ThemePreference.SYSTEM
+        }
+      }
+    }
+
   val isDarkFlow: Flow<Boolean> =
-    context.hamrohPrefsDataStore.data.map { prefs -> prefs[KEY_IS_DARK] ?: false }
+    themePreferenceFlow.map { pref ->
+      when (pref) {
+        ThemePreference.SYSTEM -> isSystemDark()
+        ThemePreference.LIGHT -> false
+        ThemePreference.DARK -> true
+      }
+    }
+
+  val languageOverrideFlow: Flow<AppLanguage?> =
+    context.hamrohPrefsDataStore.data.map { prefs ->
+      val code = prefs[KEY_LANGUAGE]
+      if (code.isNullOrBlank()) null else AppLanguage.fromCode(code)
+    }
 
   val languageFlow: Flow<AppLanguage> =
-    context.hamrohPrefsDataStore.data.map { prefs ->
-      AppLanguage.fromCode(prefs[KEY_LANGUAGE])
+    languageOverrideFlow.map { overrideLang -> overrideLang ?: systemLanguage() }
+
+  suspend fun getThemePreference(): ThemePreference = themePreferenceFlow.first()
+
+  suspend fun setThemePreference(preference: ThemePreference) {
+    context.hamrohPrefsDataStore.edit { prefs ->
+      prefs[KEY_THEME_MODE] = preference.code
+      prefs.remove(KEY_IS_DARK)
     }
+  }
 
   suspend fun getIsDark(): Boolean = isDarkFlow.first()
 
   suspend fun setIsDark(isDark: Boolean) {
-    context.hamrohPrefsDataStore.edit { prefs -> prefs[KEY_IS_DARK] = isDark }
+    setThemePreference(if (isDark) ThemePreference.DARK else ThemePreference.LIGHT)
+  }
+
+  suspend fun getLanguageOverride(): AppLanguage? = languageOverrideFlow.first()
+
+  suspend fun setLanguageOverride(language: AppLanguage?) {
+    context.hamrohPrefsDataStore.edit { prefs ->
+      if (language == null) {
+        prefs.remove(KEY_LANGUAGE)
+      } else {
+        prefs[KEY_LANGUAGE] = language.code
+      }
+    }
   }
 
   suspend fun getLanguage(): AppLanguage = languageFlow.first()
 
   suspend fun setLanguage(language: AppLanguage) {
-    context.hamrohPrefsDataStore.edit { prefs -> prefs[KEY_LANGUAGE] = language.code }
+    setLanguageOverride(language)
   }
 
   suspend fun getCachedGeoDistricts(): List<GeoDistrictDto> {
@@ -91,6 +143,7 @@ class LocalPrefsStore(private val context: Context) {
 
   companion object {
     private val KEY_IS_DARK = booleanPreferencesKey("is_dark")
+    private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
     private val KEY_LANGUAGE = stringPreferencesKey("language_code")
     private val KEY_GEO_CACHE = stringPreferencesKey("geo_districts_cache")
   }

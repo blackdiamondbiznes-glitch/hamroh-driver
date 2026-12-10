@@ -1,5 +1,9 @@
 package uz.hamroh.app.model
 
+import android.content.Context
+import android.content.res.Configuration
+import androidx.core.os.ConfigurationCompat
+import java.util.Locale
 import kotlinx.serialization.Serializable
 import uz.hamroh.app.domain.Format
 import uz.hamroh.app.domain.InputFormat
@@ -7,6 +11,17 @@ import uz.hamroh.app.domain.InputFormat
 enum class AuthMode {
   REGISTER,
   LOGIN,
+}
+
+enum class ThemePreference(val code: String) {
+  SYSTEM("system"),
+  LIGHT("light"),
+  DARK("dark");
+
+  companion object {
+    fun fromCode(code: String?): ThemePreference =
+      entries.firstOrNull { it.code.equals(code?.trim(), ignoreCase = true) } ?: SYSTEM
+  }
 }
 
 enum class AppLanguage(
@@ -21,6 +36,29 @@ enum class AppLanguage(
   companion object {
     fun fromCode(code: String?): AppLanguage =
       entries.firstOrNull { it.code.equals(code?.trim(), ignoreCase = true) } ?: UZ
+
+    fun fromLocaleTagOrNull(languageTag: String?): AppLanguage? {
+      val lang = languageTag?.trim()?.lowercase(Locale.ROOT).orEmpty()
+      return when {
+        lang == "ru" || lang.startsWith("ru-") || lang.startsWith("ru_") -> RU
+        lang == "kk" || lang == "kaa" || lang.startsWith("kk-") || lang.startsWith("kaa-") ||
+          lang.startsWith("kk_") || lang.startsWith("kaa_") -> KK
+        lang == "uz" || lang.startsWith("uz-") || lang.startsWith("uz_") -> UZ
+        else -> null
+      }
+    }
+
+    fun fromConfiguration(configuration: Configuration): AppLanguage {
+      val locales = ConfigurationCompat.getLocales(configuration)
+      for (i in 0 until locales.size()) {
+        val locale = locales[i] ?: continue
+        fromLocaleTagOrNull(locale.language)?.let { return it }
+      }
+      return fromLocaleTagOrNull(Locale.getDefault().language) ?: UZ
+    }
+
+    fun fromContext(context: Context): AppLanguage =
+      fromConfiguration(context.resources.configuration)
   }
 }
 
@@ -319,6 +357,8 @@ fun localizedStatusLabel(rawStatus: String): String = Format.localizedStatusLabe
 fun formatNumberSpaced(n: Int): String = Format.formatNumberSpaced(n)
 
 fun formatSum(n: Int): String = Format.formatSum(n)
+
+fun formatSumOrZero(n: Int?): String = Format.formatSumOrZero(n)
 
 fun formatDateUz(iso: String): String = Format.formatDateUz(iso)
 

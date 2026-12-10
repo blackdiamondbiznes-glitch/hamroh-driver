@@ -37,6 +37,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +76,7 @@ import uz.hamroh.app.model.AppLanguage
 import uz.hamroh.app.model.AuthMode
 import uz.hamroh.app.model.LegalDocType
 import uz.hamroh.app.model.authStrings
+import uz.hamroh.app.model.settingsStrings
 import uz.hamroh.app.ui.theme.HamrohBrand
 import uz.hamroh.app.viewmodel.HamrohUiState
 import uz.hamroh.app.viewmodel.HamrohViewModel
@@ -109,8 +111,9 @@ fun AuthScreen(
       ) {
         AuthLanguageSelector(
           current = state.language,
+          languagePreference = state.languagePreference,
           contentDesc = strings.languageSelectDesc,
-          onSelect = viewModel::setLanguage,
+          onSelect = viewModel::setLanguagePreference,
         )
         Spacer(modifier = Modifier.width(8.dp))
         AuthThemeToggleButton(
@@ -540,10 +543,12 @@ private fun AuthAtmosphericBackground(
 @Composable
 private fun AuthLanguageSelector(
   current: AppLanguage,
+  languagePreference: AppLanguage?,
   contentDesc: String,
-  onSelect: (AppLanguage) -> Unit,
+  onSelect: (AppLanguage?) -> Unit,
 ) {
   var expanded by remember { mutableStateOf(false) }
+  val systemLabel = settingsStrings(current).languageSystemLabel
 
   Box {
     Surface(
@@ -577,6 +582,35 @@ private fun AuthLanguageSelector(
       expanded = expanded,
       onDismissRequest = { expanded = false },
     ) {
+      DropdownMenuItem(
+        text = {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              text = systemLabel,
+              style = MaterialTheme.typography.bodyMedium,
+              fontWeight = if (languagePreference == null) FontWeight.Bold else FontWeight.Medium,
+              color =
+                if (languagePreference == null) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+              text = current.shortLabel,
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        },
+        onClick = {
+          expanded = false
+          onSelect(null)
+        },
+        modifier = Modifier.testTag("auth_lang_system"),
+      )
+      HorizontalDivider()
       AppLanguage.entries.forEach { lang ->
         DropdownMenuItem(
           text = {
@@ -593,7 +627,7 @@ private fun AuthLanguageSelector(
               Text(
                 text = lang.nativeName,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (lang == current) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = if (languagePreference == lang) FontWeight.Bold else FontWeight.Medium,
               )
             }
           },

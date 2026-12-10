@@ -5,11 +5,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import uz.hamroh.app.ai.configureAppCheck
+import uz.hamroh.app.model.AppLanguage
+import uz.hamroh.app.model.ThemePreference
 import uz.hamroh.app.ui.theme.HamrohTheme
 import uz.hamroh.app.viewmodel.HamrohViewModel
 import uz.hamroh.app.viewmodel.HamrohViewModelFactory
@@ -23,11 +28,28 @@ class MainActivity : ComponentActivity() {
     setContent {
       val viewModel: HamrohViewModel = viewModel(factory = factory)
       val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+      val systemDark = isSystemInDarkTheme()
+      val configuration = LocalConfiguration.current
+      val systemLanguage = remember(configuration) { AppLanguage.fromConfiguration(configuration) }
 
-      LaunchedEffect(uiState.isDark) {
+      LaunchedEffect(systemDark) {
+        viewModel.syncSystemTheme(systemDark)
+      }
+      LaunchedEffect(systemLanguage) {
+        viewModel.syncSystemLanguage(systemLanguage)
+      }
+
+      val effectiveDark =
+        when (uiState.themePreference) {
+          ThemePreference.SYSTEM -> systemDark
+          ThemePreference.LIGHT -> false
+          ThemePreference.DARK -> true
+        }
+
+      LaunchedEffect(effectiveDark) {
         enableEdgeToEdge(
           statusBarStyle =
-            if (uiState.isDark) {
+            if (effectiveDark) {
               SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
             } else {
               SystemBarStyle.light(
@@ -36,7 +58,7 @@ class MainActivity : ComponentActivity() {
               )
             },
           navigationBarStyle =
-            if (uiState.isDark) {
+            if (effectiveDark) {
               SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
             } else {
               SystemBarStyle.light(
@@ -47,7 +69,7 @@ class MainActivity : ComponentActivity() {
         )
       }
 
-      HamrohTheme(darkTheme = uiState.isDark) {
+      HamrohTheme(darkTheme = effectiveDark) {
         HamrohApp(viewModel = viewModel, state = uiState)
       }
     }

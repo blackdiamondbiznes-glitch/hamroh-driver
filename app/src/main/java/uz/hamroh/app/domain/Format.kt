@@ -17,9 +17,12 @@ object Format {
 
   fun tomorrowIso(): String = LocalDate.now().plusDays(1).format(DateTimeFormatter.ISO_LOCAL_DATE)
 
-  fun formatNumberSpaced(n: Int): String {
-    val negative = n < 0
-    val s = kotlin.math.abs(n).toString()
+  fun formatNumberSpaced(n: Int): String = formatNumberSpaced(n.toLong())
+
+  fun formatNumberSpaced(n: Long): String {
+    val negative = n < 0L
+    val absVal = if (n == Long.MIN_VALUE) Long.MAX_VALUE else kotlin.math.abs(n)
+    val s = absVal.toString()
     val sb = StringBuilder()
     var count = 0
     for (i in s.length - 1 downTo 0) {
@@ -32,6 +35,8 @@ object Format {
   }
 
   fun formatSum(n: Int): String = "${formatNumberSpaced(n)} so‘m"
+
+  fun formatSumOrZero(n: Int?): String = formatSum((n ?: 0).coerceAtLeast(0))
 
   fun formatDateUz(iso: String): String {
     val clean = iso.trim().take(10)

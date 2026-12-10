@@ -64,6 +64,7 @@ import uz.hamroh.app.model.formatSum
 import uz.hamroh.app.model.localizedStatusLabel
 import uz.hamroh.app.ui.theme.HamrohBrand
 import uz.hamroh.app.ui.theme.HamrohSemantic
+import uz.hamroh.app.ui.theme.HamrohThemeTokens
 import uz.hamroh.app.viewmodel.HamrohUiState
 import uz.hamroh.app.viewmodel.HamrohViewModel
 
@@ -285,16 +286,17 @@ private fun AdminDashboardView(
         }
       }
       if (AdminPage.DISPUTES in visiblePages) {
+        val tokens = HamrohThemeTokens.colors
         val disputesCount = dashboard?.activeDisputes ?: state.disputes.size
         Surface(
           onClick = { viewModel.openAdminFiltered(AdminPage.DISPUTES, "disputed") },
           shape = RoundedCornerShape(16.dp),
-          color = Color(0xFFFEF3C7),
+          color = tokens.warningContainer,
           modifier = Modifier.weight(1f),
         ) {
           Column(modifier = Modifier.padding(14.dp)) {
-            Text("Bahsli bandlovlar", style = MaterialTheme.typography.labelSmall, color = HamrohBrand.AmberDeep)
-            Text("$disputesCount ta nizo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = HamrohBrand.AmberDeep)
+            Text("Bahsli bandlovlar", style = MaterialTheme.typography.labelSmall, color = tokens.onWarningContainer)
+            Text("$disputesCount ta nizo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = tokens.onWarningContainer)
           }
         }
       }
@@ -624,14 +626,15 @@ private fun AdminSettingsView(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
+          val tokens = HamrohThemeTokens.colors
           Text("${doc.title} · v${doc.version}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
           Surface(
             shape = RoundedCornerShape(100.dp),
             color =
               when (doc.status) {
-                LegalDocStatus.ACTIVE -> HamrohBrand.TealMint.copy(alpha = 0.16f)
+                LegalDocStatus.ACTIVE -> tokens.successContainer
                 LegalDocStatus.ARCHIVED -> MaterialTheme.colorScheme.surfaceContainerHigh
-                else -> Color(0xFFFEF3C7)
+                else -> tokens.warningContainer
               },
           ) {
             Text(
@@ -640,9 +643,9 @@ private fun AdminSettingsView(
               fontWeight = FontWeight.Bold,
               color =
                 when (doc.status) {
-                  LegalDocStatus.ACTIVE -> HamrohBrand.TealDeep
+                  LegalDocStatus.ACTIVE -> tokens.onSuccessContainer
                   LegalDocStatus.ARCHIVED -> MaterialTheme.colorScheme.onSurfaceVariant
-                  else -> HamrohBrand.AmberDeep
+                  else -> tokens.onWarningContainer
                 },
               modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             )

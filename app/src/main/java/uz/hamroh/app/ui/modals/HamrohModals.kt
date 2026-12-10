@@ -1,18 +1,25 @@
 package uz.hamroh.app.ui.modals
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,11 +33,16 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Gavel
+import androidx.compose.material.icons.outlined.LocationOff
+import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.Navigation
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,6 +59,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -57,13 +70,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.window.DialogProperties
 import uz.hamroh.app.domain.Format
 import uz.hamroh.app.domain.UzbekistanGeoCoords
 import uz.hamroh.app.model.LegalDocStatus
@@ -72,10 +85,11 @@ import uz.hamroh.app.model.LegalDocumentVersion
 import uz.hamroh.app.model.authStrings
 import uz.hamroh.app.model.formatSum
 import uz.hamroh.app.model.localizedStatusLabel
-import uz.hamroh.app.ui.components.HamrohRouteText
 import uz.hamroh.app.ui.components.RouteOsmMapView
 import uz.hamroh.app.ui.theme.HamrohBrand
 import uz.hamroh.app.ui.theme.HamrohSemantic
+import uz.hamroh.app.ui.theme.HamrohThemeTokens
+import uz.hamroh.app.util.GpsIssueKind
 import uz.hamroh.app.util.LocationAndIntents
 import uz.hamroh.app.viewmodel.HamrohUiState
 import uz.hamroh.app.viewmodel.HamrohViewModel
@@ -121,6 +135,8 @@ fun HamrohModalsHost(
   if (state.showFullMapModal) {
     FullRouteMapModal(
       state = state,
+      onGpsUpdated = viewModel::updateDriverLocation,
+      onGpsError = viewModel::reportLocationError,
       onSelectRequest = { reqId ->
         viewModel.focusMapRequest(reqId)
         viewModel.closeFullMapModal()
@@ -304,6 +320,7 @@ private fun LegalDocumentReaderModal(
               fontWeight = FontWeight.ExtraBold,
             )
             if (doc != null) {
+              val tokens = HamrohThemeTokens.colors
               Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -312,16 +329,16 @@ private fun LegalDocumentReaderModal(
                 Surface(
                   shape = RoundedCornerShape(100.dp),
                   color =
-                    if (doc.status == LegalDocStatus.ACTIVE) HamrohBrand.TealMint.copy(alpha = 0.16f)
-                    else Color(0xFFFEF3C7),
+                    if (doc.status == LegalDocStatus.ACTIVE) tokens.successContainer
+                    else tokens.warningContainer,
                 ) {
                   Text(
                     text = "${doc.status.labelUz} · v${doc.version}",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color =
-                      if (doc.status == LegalDocStatus.ACTIVE) HamrohBrand.TealDeep
-                      else HamrohBrand.AmberDeep,
+                      if (doc.status == LegalDocStatus.ACTIVE) tokens.onSuccessContainer
+                      else tokens.onWarningContainer,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                   )
                 }
@@ -556,13 +573,57 @@ private fun StatsModal(
 @Composable
 private fun FullRouteMapModal(
   state: HamrohUiState,
+  onGpsUpdated: (Double, Double) -> Unit,
+  onGpsError: (String) -> Unit,
   onSelectRequest: (String) -> Unit,
   onDismiss: () -> Unit,
 ) {
   val context = androidx.compose.ui.platform.LocalContext.current
+  val tokens = HamrohThemeTokens.colors
   val fromCoord = UzbekistanGeoCoords.resolve(state.fromReg, state.fromDist)
   val toCoord = UzbekistanGeoCoords.resolve(state.toReg, state.toDist)
   val distKm = UzbekistanGeoCoords.distanceKm(fromCoord, toCoord)
+
+  var gpsIssue by remember { mutableStateOf<Pair<String, GpsIssueKind>?>(null) }
+  var gpsLocating by remember { mutableStateOf(false) }
+  var gpsCenterNonce by remember { mutableIntStateOf(0) }
+
+  val runLocationFetch = {
+    gpsLocating = true
+    gpsIssue = null
+    LocationAndIntents.fetchCurrentLocation(
+      context = context,
+      onSuccess = { lat, lon ->
+        gpsLocating = false
+        gpsIssue = null
+        gpsCenterNonce++
+        onGpsUpdated(lat, lon)
+      },
+      onError = { msg, kind ->
+        gpsLocating = false
+        gpsIssue = msg to kind
+        onGpsError(msg)
+      },
+    )
+  }
+
+  val permissionLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+      val granted =
+        grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+          grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+      if (granted) {
+        runLocationFetch()
+      } else {
+        val msg = "Joylashuv ruxsati berilmagan. Sozlamalardan ruxsat bering."
+        gpsLocating = false
+        gpsIssue = msg to GpsIssueKind.PERMISSION_DENIED
+        onGpsError(msg)
+      }
+    }
+
   Dialog(
     onDismissRequest = onDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -570,7 +631,13 @@ private fun FullRouteMapModal(
     Surface(
       shape = RoundedCornerShape(20.dp),
       color = MaterialTheme.colorScheme.surface,
-      modifier = Modifier.fillMaxSize().padding(12.dp).testTag("full_route_map_modal"),
+      modifier =
+        Modifier
+          .fillMaxSize()
+          .statusBarsPadding()
+          .navigationBarsPadding()
+          .padding(10.dp)
+          .testTag("full_route_map_modal"),
     ) {
       Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -578,16 +645,20 @@ private fun FullRouteMapModal(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column(modifier = Modifier.weight(1f)) {
+          Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
             Text(
               text = "${state.fromDist.ifBlank { "Jo‘nash" }} → ${state.toDist.ifBlank { "Manzil" }}",
               style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.ExtraBold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
             Text(
               text = "Taxminiy masofa: ~$distKm km · ${state.filteredPassengerRequests.size} ta so‘rov",
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
           IconButton(onClick = onDismiss) {
@@ -603,35 +674,100 @@ private fun FullRouteMapModal(
             passengerRequests = state.filteredPassengerRequests,
             driverLatLon = state.driverLatLon,
             isDark = state.isDark,
+            isOnline = state.isOnline,
             allowScrollParentSteal = false,
+            gpsCenterNonce = gpsCenterNonce,
             onSelectRequest = onSelectRequest,
             modifier = Modifier.fillMaxSize(),
           )
         }
+
+        if (gpsIssue != null) {
+          val (msg, kind) = gpsIssue!!
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = tokens.warningContainer,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Icon(Icons.Outlined.LocationOff, contentDescription = null, tint = tokens.warning, modifier = Modifier.size(18.dp))
+              Text(
+                text = msg,
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.onWarningContainer,
+                modifier = Modifier.weight(1f),
+              )
+              if (kind == GpsIssueKind.PERMISSION_DENIED || kind == GpsIssueKind.GPS_DISABLED) {
+                TextButton(
+                  onClick = {
+                    if (kind == GpsIssueKind.GPS_DISABLED) LocationAndIntents.openDeviceLocationSettings(context)
+                    else LocationAndIntents.openAppLocationSettings(context)
+                  },
+                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                  Icon(Icons.Outlined.Settings, contentDescription = null, tint = tokens.onWarningContainer, modifier = Modifier.size(14.dp))
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text("Sozlamalar", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = tokens.onWarningContainer)
+                }
+              }
+            }
+          }
+        }
+
         Row(
           modifier = Modifier.fillMaxWidth().padding(14.dp),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           OutlinedButton(
-            onClick = onDismiss,
+            onClick = {
+              if (LocationAndIntents.hasLocationPermission(context)) {
+                runLocationFetch()
+              } else {
+                permissionLauncher.launch(
+                  arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                  )
+                )
+              }
+            },
+            enabled = !gpsLocating,
             shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.weight(1f).testTag("full_map_gps_button"),
           ) {
-            Text("Yopish", fontWeight = FontWeight.SemiBold)
+            if (gpsLocating) {
+              CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+            } else {
+              Icon(Icons.Outlined.MyLocation, contentDescription = "Joylashuvim", modifier = Modifier.size(16.dp))
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Joylashuvim", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
           Button(
             onClick = {
-              LocationAndIntents.openExternalNavigator(
-                context = context,
-                lat = toCoord.lat,
-                lon = toCoord.lon,
-                label = state.toDist.ifBlank { state.toReg },
-              )
+              val launched =
+                LocationAndIntents.openExternalNavigator(
+                  context = context,
+                  lat = toCoord.lat,
+                  lon = toCoord.lon,
+                  label = state.toDist.ifBlank { state.toReg },
+                )
+              if (!launched) {
+                onGpsError("Navigator ilovasi topilmadi")
+              }
             },
             shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.weight(1f).testTag("full_map_navigator_button"),
           ) {
-            Text("Navigatorga o‘tish", fontWeight = FontWeight.Bold)
+            Icon(Icons.Outlined.Navigation, contentDescription = "Navigator", modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Navigator", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
         }
       }
@@ -1137,10 +1273,15 @@ private fun AdminVerifDrawerModal(
           ) {
             Text("Rad etish", color = HamrohSemantic.Rose, fontWeight = FontWeight.Bold)
           }
+          val tokens = HamrohThemeTokens.colors
           Button(
             onClick = onApprove,
             shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = HamrohBrand.TealDeep),
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor = tokens.successContainer,
+                contentColor = tokens.onSuccessContainer,
+              ),
             modifier = Modifier.weight(1f),
           ) {
             Text("Tasdiqlash", fontWeight = FontWeight.Bold)

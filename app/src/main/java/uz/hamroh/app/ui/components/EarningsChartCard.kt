@@ -6,7 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -16,8 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +40,7 @@ import uz.hamroh.app.domain.DriverAnalyticsSummary
 import uz.hamroh.app.model.AppLanguage
 import uz.hamroh.app.model.formatSum
 import uz.hamroh.app.ui.theme.HamrohBrand
+import uz.hamroh.app.ui.theme.HamrohThemeTokens
 
 @Composable
 fun EarningsChartCard(
@@ -72,13 +73,20 @@ fun EarningsChartCard(
       AppLanguage.KK -> "Komissiya"
     }
 
+  val tokens = HamrohThemeTokens.colors
   val primaryBarColor = MaterialTheme.colorScheme.primary
   val netBarColor = HamrohBrand.TealMint
   val baselineColor = MaterialTheme.colorScheme.outlineVariant
+  val completedSafe = analytics.completedCount.coerceAtLeast(0)
+  val netSafe = analytics.netEarningsSum.coerceAtLeast(0)
+  val grossSafe = analytics.grossEarningsSum.coerceAtLeast(0)
+  val commSafe = analytics.estimatedCommissionSum.coerceAtLeast(0)
 
-  ElevatedCard(
+  Surface(
     shape = RoundedCornerShape(20.dp),
-    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+    color = tokens.cardSurface,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    shadowElevation = 2.dp,
     modifier = modifier.fillMaxWidth().testTag("driver_earnings_chart_card"),
   ) {
     Column(
@@ -107,7 +115,7 @@ fun EarningsChartCard(
           color = MaterialTheme.colorScheme.primaryContainer,
         ) {
           Text(
-            text = "${analytics.completedCount} ta safar",
+            text = "$completedSafe ta safar",
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary,
@@ -117,26 +125,26 @@ fun EarningsChartCard(
       }
 
       Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         MetricMiniBox(
           label = netLabel,
-          value = formatSum(analytics.netEarningsSum),
-          accent = HamrohBrand.TealDeep,
-          modifier = Modifier.weight(1f),
+          value = formatSum(netSafe),
+          accent = tokens.success,
+          modifier = Modifier.weight(1f).fillMaxHeight(),
         )
         MetricMiniBox(
           label = grossLabel,
-          value = formatSum(analytics.grossEarningsSum),
+          value = formatSum(grossSafe),
           accent = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.weight(1f),
+          modifier = Modifier.weight(1f).fillMaxHeight(),
         )
         MetricMiniBox(
           label = commLabel,
-          value = formatSum(analytics.estimatedCommissionSum),
+          value = formatSum(commSafe),
           accent = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.weight(1f),
+          modifier = Modifier.weight(1f).fillMaxHeight(),
         )
       }
 
@@ -250,7 +258,7 @@ fun EarningsChartCard(
                 Icon(
                   Icons.Outlined.CheckCircle,
                   contentDescription = null,
-                  tint = HamrohBrand.TealDeep,
+                  tint = tokens.success,
                   modifier = Modifier.size(16.dp),
                 )
                 Column {
@@ -269,10 +277,10 @@ fun EarningsChartCard(
                 }
               }
               Text(
-                text = formatSum(trip.price),
+                text = formatSum(trip.price.coerceAtLeast(0)),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
-                color = HamrohBrand.TealDeep,
+                color = tokens.success,
               )
             }
           }
@@ -292,16 +300,19 @@ private fun MetricMiniBox(
   Surface(
     shape = RoundedCornerShape(12.dp),
     color = MaterialTheme.colorScheme.surfaceContainerLow,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     modifier = modifier,
   ) {
     Column(
       modifier = Modifier.padding(10.dp),
-      verticalArrangement = Arrangement.spacedBy(2.dp),
+      verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
     ) {
       Text(
         text = label,
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
       Text(
         text = value,
@@ -309,6 +320,7 @@ private fun MetricMiniBox(
         fontWeight = FontWeight.ExtraBold,
         color = accent,
         maxLines = 1,
+        softWrap = false,
         overflow = TextOverflow.Ellipsis,
       )
     }

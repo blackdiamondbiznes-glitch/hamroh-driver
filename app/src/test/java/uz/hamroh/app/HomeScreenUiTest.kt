@@ -5,14 +5,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -23,6 +27,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -63,10 +69,14 @@ import uz.hamroh.app.model.LegalAuditEntry
 import uz.hamroh.app.model.LegalDocType
 import uz.hamroh.app.model.LegalDocumentVersion
 import uz.hamroh.app.model.PassengerRequestItem
+import uz.hamroh.app.model.ThemePreference
 import uz.hamroh.app.model.UserTab
 import uz.hamroh.app.model.WizardDraft
 import uz.hamroh.app.ui.components.HamrohBottomNav
 import uz.hamroh.app.ui.screens.HomeScreen
+import uz.hamroh.app.ui.screens.ProfileScreen
+import uz.hamroh.app.ui.screens.ProfileSettingsScreen
+import uz.hamroh.app.ui.screens.WizardScreen
 import uz.hamroh.app.ui.theme.HamrohTheme
 import uz.hamroh.app.viewmodel.HamrohViewModel
 
@@ -191,6 +201,181 @@ class HomeScreenUiTest {
       assertTrue("${tab.name} right edge (${navBounds.right}) exceeds 320.dp", navBounds.right <= 320.dp + 1.dp)
     }
   }
+
+  @Test
+  fun homeDarkTheme_kpiCardsUniformHeight_andEmptyAiNoticeDisplaysCleanly() = runTest {
+    val ds = UiTestDataSource(requests = emptyList(), driverStatus = "approved", bonusBalance = 125000)
+    val vm = HamrohViewModel(ds, aiService = UiTestAiService())
+    advanceUntilIdle()
+    vm.switchAuthMode(AuthMode.LOGIN)
+    vm.updateAuthPhone("901112233")
+    vm.updateAuthPassword("secret123")
+    vm.submitAuth()
+    advanceUntilIdle()
+
+    composeRule.setContent {
+      val uiState by vm.uiState.collectAsState()
+      HamrohTheme(darkTheme = true) {
+        Box(modifier = Modifier.width(320.dp)) {
+          HomeScreen(
+            state = uiState,
+            viewModel = vm,
+            isDesktop = false,
+            isDriverDebt = false,
+          )
+        }
+      }
+    }
+
+    val kpi1 = composeRule.onNodeWithTag("driver_kpi_Faol e’lon").performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
+    val kpi2 = composeRule.onNodeWithTag("driver_kpi_Band joylar").performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
+    val kpi3 = composeRule.onNodeWithTag("driver_kpi_Bonus").performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
+    val h1 = kpi1.bottom - kpi1.top
+    val h2 = kpi2.bottom - kpi2.top
+    val h3 = kpi3.bottom - kpi3.top
+    assertTrue("KPI heights should match ($h1 vs $h2 vs $h3)", abs((h1 - h3).value) < 1.5f && abs((h2 - h3).value) < 1.5f)
+    assertTrue("Bonus card exceeds 320.dp (${kpi3.right})", kpi3.right <= 320.dp + 1.dp)
+
+    composeRule.onNodeWithTag("home_ai_rank_button").performScrollTo().performClick()
+    advanceUntilIdle()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("home_ai_empty_notice").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun wizardScreen_enforcesAllFourDriverKycStatesConsistently() = runTest {
+    val ds = UiTestDataSource(driverStatus = null, bonusBalance = 0)
+    val vm = HamrohViewModel(ds, aiService = UiTestAiService())
+    advanceUntilIdle()
+    vm.switchAuthMode(AuthMode.LOGIN)
+    vm.updateAuthPhone("901112233")
+    vm.updateAuthPassword("secret123")
+    vm.submitAuth()
+    advanceUntilIdle()
+    vm.setTab(UserTab.CREATE)
+
+    composeRule.setContent {
+      val uiState by vm.uiState.collectAsState()
+      HamrohTheme(darkTheme = true) {
+        Box(modifier = Modifier.width(360.dp)) {
+          WizardScreen(state = uiState, viewModel = vm)
+        }
+      }
+    }
+
+    // 1. UNVERIFIED
+    composeRule.onNodeWithTag("wizard_driver_gate_card").assertIsDisplayed()
+    composeRule.onNodeWithText("Haydovchi tasdiqlovi talab etiladi").assertIsDisplayed()
+    composeRule.onNodeWithTag("wizard_open_verif_button").assertIsDisplayed().assertTextContains("Hujjatlarni yuborish")
+    composeRule.onNodeWithTag("wizard_next_button").performScrollTo().assertIsNotEnabled()
+    composeRule.onNodeWithTag("wizard_gate_hint").assertIsDisplayed()
+
+    // 2. PENDING
+    ds.driverStatus = "pending"
+    vm.refreshAllData()
+    advanceUntilIdle()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("wizard_driver_gate_card").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithText("Hujjatlaringiz tekshirilmoqda").assertIsDisplayed()
+    composeRule.onNodeWithTag("wizard_open_verif_button").assertDoesNotExist()
+    composeRule.onNodeWithTag("wizard_next_button").performScrollTo().assertIsNotEnabled()
+
+    // 3. REJECTED
+    ds.driverStatus = "rejected"
+    vm.refreshAllData()
+    advanceUntilIdle()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("wizard_driver_gate_card").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithText("Ariza rad etilgan · Qayta yuborish kerak").assertIsDisplayed()
+    composeRule.onNodeWithTag("wizard_open_verif_button").assertIsDisplayed().assertTextContains("Hujjatlarni qayta yuborish")
+    composeRule.onNodeWithTag("wizard_next_button").performScrollTo().assertIsNotEnabled()
+
+    // 4. APPROVED
+    ds.driverStatus = "approved"
+    vm.refreshAllData()
+    advanceUntilIdle()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("wizard_driver_gate_card").assertDoesNotExist()
+    composeRule.onNodeWithTag("wizard_next_button").performScrollTo().assertIsEnabled()
+  }
+
+  @Test
+  fun profileScreen_zeroWalletAndZeroTripsAiNotice_renderSafelyInDarkTheme() = runTest {
+    val ds = UiTestDataSource(driverStatus = "approved", bonusBalance = 0)
+    val vm = HamrohViewModel(ds, aiService = UiTestAiService())
+    advanceUntilIdle()
+    vm.switchAuthMode(AuthMode.LOGIN)
+    vm.updateAuthPhone("901112233")
+    vm.updateAuthPassword("secret123")
+    vm.submitAuth()
+    advanceUntilIdle()
+
+    composeRule.setContent {
+      val uiState by vm.uiState.collectAsState()
+      HamrohTheme(darkTheme = true) {
+        Box(modifier = Modifier.width(320.dp)) {
+          ProfileScreen(state = uiState, viewModel = vm)
+        }
+      }
+    }
+
+    composeRule.onNodeWithTag("wallet_bonus_balance").performScrollTo().assertIsDisplayed().assertTextContains("0 so‘m")
+    composeRule.onNodeWithTag("wallet_personal_balance").performScrollTo().assertIsDisplayed().assertTextContains("0 so‘m")
+    composeRule.onNodeWithTag("profile_ai_analyze_button").performScrollTo().performClick()
+    advanceUntilIdle()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("profile_ai_empty_notice").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("profile_ai_empty_cta").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun profileSettingsScreen_systemThemeAndLanguageControlsWorkAt320dpWidth() = runTest {
+    val ds = UiTestDataSource(driverStatus = "approved")
+    val vm = HamrohViewModel(ds, aiService = UiTestAiService())
+    advanceUntilIdle()
+    vm.switchAuthMode(AuthMode.LOGIN)
+    vm.updateAuthPhone("901112233")
+    vm.updateAuthPassword("secret123")
+    vm.submitAuth()
+    advanceUntilIdle()
+
+    composeRule.setContent {
+      val uiState by vm.uiState.collectAsState()
+      HamrohTheme(darkTheme = uiState.isDark) {
+        Box(modifier = Modifier.width(320.dp)) {
+          ProfileSettingsScreen(state = uiState, viewModel = vm)
+        }
+      }
+    }
+
+    composeRule.onNodeWithTag("settings_lang_system").assertIsDisplayed()
+    composeRule.onNodeWithTag("settings_lang_uz").assertIsDisplayed()
+    composeRule.onNodeWithTag("settings_lang_ru").assertIsDisplayed()
+    composeRule.onNodeWithTag("settings_lang_kk").assertIsDisplayed()
+
+    composeRule.onNodeWithTag("settings_theme_system").assertIsDisplayed()
+    composeRule.onNodeWithTag("settings_theme_light").assertIsDisplayed()
+    composeRule.onNodeWithTag("settings_theme_dark").assertIsDisplayed()
+
+    val themeDarkBounds = composeRule.onNodeWithTag("settings_theme_dark").getUnclippedBoundsInRoot()
+    assertTrue("Theme button should fit within 320dp", themeDarkBounds.right <= 320.dp)
+
+    composeRule.onNodeWithTag("settings_lang_ru").performClick()
+    composeRule.onNodeWithTag("settings_theme_dark").performClick()
+    advanceUntilIdle()
+    composeRule.waitForIdle()
+    assertEquals(AppLanguage.RU, vm.uiState.value.languagePreference)
+    assertEquals(AppLanguage.RU, vm.uiState.value.language)
+    assertEquals(ThemePreference.DARK, vm.uiState.value.themePreference)
+    assertTrue(vm.uiState.value.isDark)
+
+    composeRule.onNodeWithTag("settings_lang_system").performClick()
+    composeRule.onNodeWithTag("settings_theme_system").performClick()
+    advanceUntilIdle()
+    composeRule.waitForIdle()
+    assertNull(vm.uiState.value.languagePreference)
+    assertEquals(ThemePreference.SYSTEM, vm.uiState.value.themePreference)
+  }
 }
 
 private class UiTestAiService : DriverAiDataSource {
@@ -205,40 +390,8 @@ private class UiTestAiService : DriverAiDataSource {
   override suspend fun streamDriverEarningsInsight(completedTrips: Int, grossEarningsSum: Int, commissionPaidOrDue: Int, netEarningsSum: Int, walletDebt: Int, topRoutesSummary: String, language: AppLanguage, onChunk: (String) -> Unit) = ""
 }
 
-private class UiTestDataSource : HamrohDataSource {
-  override fun isServerConfigured(): Boolean = true
-  override fun observeOnline(): Flow<Boolean> = flowOf(true)
-  override suspend fun getSavedDarkTheme(): Boolean = false
-  override suspend fun saveDarkTheme(isDark: Boolean) = Unit
-  override suspend fun getSavedLanguage(): AppLanguage = AppLanguage.UZ
-  override suspend fun saveLanguage(language: AppLanguage, userId: String?) = Unit
-  override suspend fun signUp(phoneDigits9: String, password: String, fullName: String) = RepoResult.Err("unused")
-  override suspend fun signIn(phoneDigits9: String, password: String): RepoResult<AuthSessionResult> =
-    RepoResult.Ok(
-      AuthSessionResult(
-        userId = "u_1",
-        accessToken = "tok",
-        profile = ProfileDto(id = "u_1", fullName = "Haydovchi", phone = "+998$phoneDigits9", driverStatus = "approved", carInfo = "Cobalt"),
-        wallet = WalletDto(userId = "u_1", bonusBalance = 25000, debtBalance = 0),
-      )
-    )
-  override suspend fun restoreSession(): RepoResult<AuthSessionResult?> = RepoResult.Ok(null)
-  override suspend fun signOut() = Unit
-  override suspend fun fetchMyProfile(userId: String): ProfileDto =
-    ProfileDto(id = userId, fullName = "Haydovchi", phone = "+998901112233", driverStatus = "approved", carInfo = "Cobalt")
-  override suspend fun fetchWallet(userId: String): WalletDto = WalletDto(userId = userId, bonusBalance = 25000, debtBalance = 0)
-  override suspend fun fetchGeoDistricts(): List<GeoDistrictDto> =
-    listOf(
-      GeoDistrictDto("1", "Andijon shahri", 1, "Andijon"),
-      GeoDistrictDto("2", "Andijon tumani", 1, "Andijon"),
-      GeoDistrictDto("3", "Toshkent shahri", 2, "Toshkent"),
-      GeoDistrictDto("4", "Samarqand shahri", 3, "Samarqand"),
-    )
-  override suspend fun fetchAppSettings(): Pair<Double, Int> = 7.5 to 45000
-  override suspend fun fetchPublicProfiles(userIds: List<String>): Map<String, PublicProfileDto> = emptyMap()
-  override suspend fun fetchTrips(): List<TripDto> = emptyList()
-  override suspend fun fetchTripSeatsTaken(tripIds: List<String>): Map<String, Int> = emptyMap()
-  override suspend fun fetchRideRequests(): List<RideRequestDto> =
+private class UiTestDataSource(
+  var requests: List<RideRequestDto> =
     listOf(
       RideRequestDto(
         id = "req_1",
@@ -252,7 +405,43 @@ private class UiTestDataSource : HamrohDataSource {
         passengers = 2,
         offeredPrice = 140000,
       )
+    ),
+  var driverStatus: String? = "approved",
+  var bonusBalance: Int = 25000,
+) : HamrohDataSource {
+  override fun isServerConfigured(): Boolean = true
+  override fun observeOnline(): Flow<Boolean> = flowOf(true)
+  override suspend fun getSavedDarkTheme(): Boolean = false
+  override suspend fun saveDarkTheme(isDark: Boolean) = Unit
+  override suspend fun getSavedLanguage(): AppLanguage = AppLanguage.UZ
+  override suspend fun saveLanguage(language: AppLanguage, userId: String?) = Unit
+  override suspend fun signUp(phoneDigits9: String, password: String, fullName: String) = RepoResult.Err("unused")
+  override suspend fun signIn(phoneDigits9: String, password: String): RepoResult<AuthSessionResult> =
+    RepoResult.Ok(
+      AuthSessionResult(
+        userId = "u_1",
+        accessToken = "tok",
+        profile = ProfileDto(id = "u_1", fullName = "Haydovchi", phone = "+998$phoneDigits9", driverStatus = driverStatus, carInfo = "Cobalt"),
+        wallet = WalletDto(userId = "u_1", bonusBalance = bonusBalance, debtBalance = 0),
+      )
     )
+  override suspend fun restoreSession(): RepoResult<AuthSessionResult?> = RepoResult.Ok(null)
+  override suspend fun signOut() = Unit
+  override suspend fun fetchMyProfile(userId: String): ProfileDto =
+    ProfileDto(id = userId, fullName = "Haydovchi", phone = "+998901112233", driverStatus = driverStatus, carInfo = "Cobalt")
+  override suspend fun fetchWallet(userId: String): WalletDto = WalletDto(userId = userId, bonusBalance = bonusBalance, debtBalance = 0)
+  override suspend fun fetchGeoDistricts(): List<GeoDistrictDto> =
+    listOf(
+      GeoDistrictDto("1", "Andijon shahri", 1, "Andijon"),
+      GeoDistrictDto("2", "Andijon tumani", 1, "Andijon"),
+      GeoDistrictDto("3", "Toshkent shahri", 2, "Toshkent"),
+      GeoDistrictDto("4", "Samarqand shahri", 3, "Samarqand"),
+    )
+  override suspend fun fetchAppSettings(): Pair<Double, Int> = 7.5 to 45000
+  override suspend fun fetchPublicProfiles(userIds: List<String>): Map<String, PublicProfileDto> = emptyMap()
+  override suspend fun fetchTrips(): List<TripDto> = emptyList()
+  override suspend fun fetchTripSeatsTaken(tripIds: List<String>): Map<String, Int> = emptyMap()
+  override suspend fun fetchRideRequests(): List<RideRequestDto> = requests
   override suspend fun fetchMyTrips(userId: String): List<TripDto> = emptyList()
   override suspend fun fetchMyRideRequests(userId: String): List<RideRequestDto> = emptyList()
   override suspend fun createTrip(userId: String, answers: ListingAnswers): RepoResult<TripDto> = RepoResult.Err("unused")

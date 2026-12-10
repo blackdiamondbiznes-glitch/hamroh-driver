@@ -7,16 +7,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,7 +54,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.widthIn
 import uz.hamroh.app.R
 import uz.hamroh.app.ai.RequestPriorityHighlight
 import uz.hamroh.app.model.BookingItem
@@ -67,6 +69,7 @@ import uz.hamroh.app.ui.components.HamrohRatingBadge
 import uz.hamroh.app.ui.components.HamrohRouteText
 import uz.hamroh.app.ui.theme.HamrohBrand
 import uz.hamroh.app.ui.theme.HamrohSemantic
+import uz.hamroh.app.ui.theme.HamrohThemeTokens
 import uz.hamroh.app.viewmodel.HamrohUiState
 import uz.hamroh.app.viewmodel.HamrohViewModel
 
@@ -119,13 +122,14 @@ private fun ActiveObligationBanner(
   booking: BookingItem,
   onClick: () -> Unit,
 ) {
+  val tokens = HamrohThemeTokens.colors
   val routeParts = booking.route.split(" → ")
   val fromPart = routeParts.getOrNull(0).orEmpty()
   val toPart = routeParts.getOrNull(1).orEmpty()
   Surface(
     onClick = onClick,
     shape = RoundedCornerShape(18.dp),
-    color = MaterialTheme.colorScheme.surface,
+    color = tokens.cardSurface,
     border = BorderStroke(width = 1.5.dp, color = HamrohBrand.AmberWarm),
     shadowElevation = 2.dp,
     modifier = Modifier.fillMaxWidth().testTag("active_obligation_banner"),
@@ -140,13 +144,13 @@ private fun ActiveObligationBanner(
           Modifier
             .size(40.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFFFEF3C7)),
+            .background(tokens.warningContainer),
         contentAlignment = Alignment.Center,
       ) {
         Icon(
           imageVector = Icons.Outlined.DirectionsCar,
           contentDescription = null,
-          tint = HamrohBrand.AmberDeep,
+          tint = tokens.warning,
           modifier = Modifier.size(22.dp),
         )
       }
@@ -189,6 +193,7 @@ private fun DriverHomeContent(
   viewModel: HamrohViewModel,
   isDriverDebt: Boolean,
 ) {
+  val tokens = HamrohThemeTokens.colors
   val verif = state.driverVerifState
   val hasDebt = isDriverDebt || state.walletDebt > 0 || verif == DriverVerifState.DEBT
   val isVerifBlocked =
@@ -203,14 +208,14 @@ private fun DriverHomeContent(
   if (isVerifBlocked) {
     Surface(
       shape = RoundedCornerShape(18.dp),
-      color = MaterialTheme.colorScheme.surface,
+      color = tokens.cardSurface,
       border =
         BorderStroke(
           1.5.dp,
           when (verif) {
-            DriverVerifState.PENDING -> HamrohBrand.AmberWarm
+            DriverVerifState.PENDING -> tokens.warning
             DriverVerifState.REJECTED -> HamrohSemantic.Rose
-            else -> HamrohBrand.Cobalt
+            else -> MaterialTheme.colorScheme.primary
           },
         ),
       modifier = Modifier.fillMaxWidth().testTag("driver_verification_status_card"),
@@ -228,7 +233,7 @@ private fun DriverHomeContent(
             contentDescription = null,
             tint =
               when (verif) {
-                DriverVerifState.PENDING -> HamrohBrand.AmberDeep
+                DriverVerifState.PENDING -> tokens.warning
                 DriverVerifState.REJECTED -> HamrohSemantic.Rose
                 else -> MaterialTheme.colorScheme.primary
               },
@@ -237,7 +242,7 @@ private fun DriverHomeContent(
             text =
               when (verif) {
                 DriverVerifState.UNVERIFIED -> "Haydovchi tasdiqlovi talab etiladi"
-                DriverVerifState.PENDING -> "Hujjatlaringiz tekshiruvda"
+                DriverVerifState.PENDING -> "Hujjatlaringiz tekshirilmoqda"
                 DriverVerifState.REJECTED -> "Ariza rad etilgan · Qayta yuborish kerak"
                 DriverVerifState.APPROVED, DriverVerifState.DEBT -> ""
               },
@@ -251,7 +256,7 @@ private fun DriverHomeContent(
               DriverVerifState.UNVERIFIED ->
                 "Safar e’lon qilish va yo‘lovchilarga taklif yuborish uchun haydovchilik guvohnomasi va mashina hujjatlarini yuboring."
               DriverVerifState.PENDING ->
-                "Moderatorlar hujjatlaringizni ko‘rib chiqmoqda."
+                "Moderatorlar hujjatlaringizni ko‘rib chiqmoqda. Tasdiqlangach barcha imkoniyatlar ochiladi."
               DriverVerifState.REJECTED ->
                 "Avvalgi hujjatlarda noaniqlik aniqlandi. Iltimos, ma’lumotlarni qayta yuboring."
               DriverVerifState.APPROVED, DriverVerifState.DEBT -> ""
@@ -265,7 +270,10 @@ private fun DriverHomeContent(
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.testTag("open_driver_verif_button"),
           ) {
-            Text("Hujjatlarni yuborish", fontWeight = FontWeight.Bold)
+            Text(
+              text = if (verif == DriverVerifState.REJECTED) "Hujjatlarni qayta yuborish" else "Hujjatlarni yuborish",
+              fontWeight = FontWeight.Bold,
+            )
           }
         }
       }
@@ -311,8 +319,8 @@ private fun DriverHomeContent(
   if (canOperateAsDriver) {
     Surface(
       shape = RoundedCornerShape(14.dp),
-      color = HamrohBrand.TealMint.copy(alpha = 0.14f),
-      border = BorderStroke(1.dp, HamrohBrand.TealMint.copy(alpha = 0.35f)),
+      color = tokens.successContainer,
+      border = BorderStroke(1.dp, tokens.successBorder),
       modifier = Modifier.fillMaxWidth().testTag("driver_verified_status_badge"),
     ) {
       Row(
@@ -323,21 +331,21 @@ private fun DriverHomeContent(
         Icon(
           Icons.Outlined.VerifiedUser,
           contentDescription = "Tasdiqlangan haydovchi",
-          tint = HamrohBrand.TealDeep,
+          tint = tokens.success,
           modifier = Modifier.size(18.dp),
         )
         Text(
           text = "Tasdiqlangan haydovchi · Faol",
           style = MaterialTheme.typography.labelLarge,
           fontWeight = FontWeight.Bold,
-          color = HamrohBrand.TealDeep,
+          color = tokens.onSuccessContainer,
           modifier = Modifier.weight(1f),
         )
         if (state.carInfo.isNotBlank()) {
           Text(
             text = state.carInfo,
             style = MaterialTheme.typography.labelSmall,
-            color = HamrohBrand.TealDeep,
+            color = tokens.onSuccessContainer,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
@@ -347,32 +355,34 @@ private fun DriverHomeContent(
   }
 
   Row(
-    modifier = Modifier.fillMaxWidth(),
+    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     DriverKpiCard(
       label = "Faol e’lon",
       value = activeDriverListingsCount.toString(),
-      modifier = Modifier.weight(1f),
+      modifier = Modifier.weight(1f).fillMaxHeight(),
       onClick = viewModel::openStatsModal,
     )
     DriverKpiCard(
       label = "Band joylar",
       value = activeDriverBookingSeats.toString(),
-      modifier = Modifier.weight(1f),
+      modifier = Modifier.weight(1f).fillMaxHeight(),
       onClick = viewModel::openStatsModal,
     )
     DriverKpiCard(
       label = "Bonus",
-      value = formatNumberSpaced(state.walletBonusBalance),
-      modifier = Modifier.weight(1f),
+      value = formatNumberSpaced(state.walletBonusBalance.coerceAtLeast(0)),
+      modifier = Modifier.weight(1f).fillMaxHeight(),
       onClick = viewModel::openStatsModal,
     )
   }
 
-  ElevatedCard(
+  Surface(
     shape = RoundedCornerShape(20.dp),
-    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+    color = tokens.cardSurface,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    shadowElevation = 2.dp,
     modifier = Modifier.fillMaxWidth(),
   ) {
     Row(
@@ -385,16 +395,25 @@ private fun DriverHomeContent(
         contentDescription = "Haydovchi e’loni",
         modifier = Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)),
       )
-      Column(modifier = Modifier.weight(1f)) {
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
           text = "Yo‘nalish e’lon qilish",
           style = MaterialTheme.typography.titleMedium,
           fontWeight = FontWeight.Bold,
         )
         Text(
-          text = state.carInfo.ifBlank { "Avtomobilingiz bilan qulay safar qo‘shing" },
+          text =
+            when {
+              hasDebt -> "Komissiya qarzini yopgach ochiladi"
+              verif == DriverVerifState.PENDING -> "Hujjatlar tekshirilmoqda"
+              verif == DriverVerifState.UNVERIFIED || verif == DriverVerifState.REJECTED ->
+                "Avval haydovchi hujjatlarini tasdiqlang"
+              else -> state.carInfo.ifBlank { "Avtomobilingiz bilan qulay safar qo‘shing" }
+            },
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
         )
       }
       Button(
@@ -418,6 +437,7 @@ private fun DriverHomeContent(
     passengerRequests = visibleRequests,
     driverLatLon = state.driverLatLon,
     isDark = state.isDark,
+    isOnline = state.isOnline,
     onGpsUpdated = viewModel::updateDriverLocation,
     onGpsError = viewModel::reportLocationError,
     onSelectRequest = { reqId -> viewModel.focusMapRequest(reqId) },
@@ -559,6 +579,47 @@ private fun DriverHomeContent(
           color = MaterialTheme.colorScheme.onErrorContainer,
           modifier = Modifier.padding(12.dp),
         )
+      }
+    } else if (state.aiRankingNotice != null) {
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth().testTag("home_ai_empty_notice"),
+      ) {
+        Column(
+          modifier = Modifier.padding(12.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Text(
+            text = state.aiRankingNotice,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          if (visibleRequests.isEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              if (state.driverRequestsRouteOnly && state.passengerRequests.isNotEmpty()) {
+                OutlinedButton(
+                  onClick = { viewModel.setDriverRequestsRouteOnly(false) },
+                  shape = RoundedCornerShape(10.dp),
+                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                  modifier = Modifier.testTag("home_ai_show_all_button"),
+                ) {
+                  Text("Barchasini ko‘rsatish", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                }
+              } else {
+                OutlinedButton(
+                  onClick = { viewModel.refreshAllData(isUserPull = true) },
+                  shape = RoundedCornerShape(10.dp),
+                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                  modifier = Modifier.testTag("home_ai_refresh_button"),
+                ) {
+                  Text("Yangilash", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                }
+              }
+            }
+          }
+        }
       }
     }
 
@@ -734,23 +795,25 @@ private fun DriverKpiCard(
   modifier: Modifier = Modifier,
   onClick: () -> Unit,
 ) {
+  val tokens = HamrohThemeTokens.colors
   Surface(
     onClick = onClick,
     shape = RoundedCornerShape(16.dp),
-    color = MaterialTheme.colorScheme.surface,
+    color = tokens.cardSurface,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     modifier = modifier.testTag("driver_kpi_$label"),
   ) {
     Column(
-      modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
-      verticalArrangement = Arrangement.spacedBy(4.dp),
+      modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 14.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
       Text(
         text = value,
-        style = MaterialTheme.typography.titleLarge,
+        style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.ExtraBold,
         color = MaterialTheme.colorScheme.primary,
         maxLines = 1,
+        softWrap = false,
         overflow = TextOverflow.Ellipsis,
       )
       Text(
@@ -773,12 +836,15 @@ private fun PassengerRequestCard(
   onOffer: () -> Unit,
   onCancelOffer: () -> Unit,
 ) {
+  val tokens = HamrohThemeTokens.colors
   val routeParts = req.route.split(" → ")
   val fromPart = routeParts.getOrNull(0) ?: req.route
   val toPart = routeParts.getOrNull(1) ?: ""
-  ElevatedCard(
+  Surface(
     shape = RoundedCornerShape(18.dp),
-    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+    color = tokens.cardSurface,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    shadowElevation = 2.dp,
     modifier = Modifier.fillMaxWidth().testTag("passenger_req_${req.id}"),
   ) {
     Column(
@@ -836,7 +902,7 @@ private fun PassengerRequestCard(
             text = formatSum(req.totalPrice),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.ExtraBold,
-            color = HamrohBrand.TealDeep,
+            color = tokens.success,
           )
           Text(
             text = "${req.party} kishi jami",
@@ -882,13 +948,13 @@ private fun PassengerRequestCard(
           ) {
             Surface(
               shape = RoundedCornerShape(10.dp),
-              color = Color(0xFFFEF3C7),
+              color = tokens.warningContainer,
             ) {
               Text(
                 text = "Javob kutilmoqda",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                color = HamrohBrand.AmberDeep,
+                color = tokens.onWarningContainer,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
               )
             }

@@ -23,11 +23,13 @@ import uz.hamroh.app.domain.HomeSearch
 import uz.hamroh.app.domain.ListingFlow
 import uz.hamroh.app.domain.UzbekistanGeoCoords
 import uz.hamroh.app.model.AdminPage
+import uz.hamroh.app.model.AppLanguage
 import uz.hamroh.app.model.AppMode
 import uz.hamroh.app.model.AuthErrorCode
 import uz.hamroh.app.model.BookingItem
 import uz.hamroh.app.model.LegalDocType
 import uz.hamroh.app.model.SortOption
+import uz.hamroh.app.model.ThemePreference
 import uz.hamroh.app.model.UserTab
 import uz.hamroh.app.model.WizardDraft
 import uz.hamroh.app.model.WizardTimeMode
@@ -345,5 +347,31 @@ class HamrohUnitTests {
       uz.hamroh.app.domain.InputFormat.shortDistrict(route.first.second) ==
         uz.hamroh.app.domain.InputFormat.shortDistrict(route.second.second)
     )
+  }
+
+  @Test
+  fun formatHelpers_handleZeroNullAndExtremeValuesSafely() {
+    assertEquals("0", uz.hamroh.app.domain.Format.formatNumberSpaced(0))
+    assertEquals("0", uz.hamroh.app.domain.Format.formatNumberSpaced(0L))
+    assertTrue(uz.hamroh.app.domain.Format.formatNumberSpaced(Int.MIN_VALUE.toLong()).startsWith("-"))
+    assertEquals("0 so‘m", uz.hamroh.app.domain.Format.formatSumOrZero(null))
+    assertEquals("0 so‘m", uz.hamroh.app.domain.Format.formatSumOrZero(0))
+    assertEquals("0 so‘m", uz.hamroh.app.domain.Format.formatSumOrZero(-500))
+    assertEquals("25 000 so‘m", uz.hamroh.app.domain.Format.formatSumOrZero(25000))
+  }
+
+  @Test
+  fun appLanguageAndThemePreference_mapLocaleTagsAndCodesSafely() {
+    assertEquals(AppLanguage.RU, AppLanguage.fromLocaleTagOrNull("ru"))
+    assertEquals(AppLanguage.RU, AppLanguage.fromLocaleTagOrNull("ru-RU"))
+    assertEquals(AppLanguage.KK, AppLanguage.fromLocaleTagOrNull("kk"))
+    assertEquals(AppLanguage.KK, AppLanguage.fromLocaleTagOrNull("kaa-UZ"))
+    assertEquals(AppLanguage.UZ, AppLanguage.fromLocaleTagOrNull("uz_Latn"))
+    assertNull(AppLanguage.fromLocaleTagOrNull("en-US"))
+
+    assertEquals(ThemePreference.SYSTEM, ThemePreference.fromCode(null))
+    assertEquals(ThemePreference.SYSTEM, ThemePreference.fromCode("unknown"))
+    assertEquals(ThemePreference.LIGHT, ThemePreference.fromCode("light"))
+    assertEquals(ThemePreference.DARK, ThemePreference.fromCode("DARK"))
   }
 }

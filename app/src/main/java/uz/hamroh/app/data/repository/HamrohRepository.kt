@@ -65,6 +65,7 @@ import uz.hamroh.app.model.LegalAcceptanceRecord
 import uz.hamroh.app.model.LegalAuditEntry
 import uz.hamroh.app.model.LegalDocType
 import uz.hamroh.app.model.LegalDocumentVersion
+import uz.hamroh.app.model.ThemePreference
 import uz.hamroh.app.data.model.NotificationItem as RemoteNotificationItem
 
 sealed class RepoResult<out T> {
@@ -89,9 +90,29 @@ interface HamrohDataSource {
 
   fun observeOnline(): Flow<Boolean>
 
+  fun getSystemDarkTheme(): Boolean = false
+
+  fun getSystemLanguage(): AppLanguage = AppLanguage.UZ
+
+  suspend fun getSavedThemePreference(): ThemePreference = ThemePreference.SYSTEM
+
+  suspend fun saveThemePreference(preference: ThemePreference) {
+    if (preference != ThemePreference.SYSTEM) {
+      saveDarkTheme(preference == ThemePreference.DARK)
+    }
+  }
+
   suspend fun getSavedDarkTheme(): Boolean
 
   suspend fun saveDarkTheme(isDark: Boolean)
+
+  suspend fun getSavedLanguageOverride(): AppLanguage? = null
+
+  suspend fun saveLanguageOverride(language: AppLanguage?, userId: String?) {
+    if (language != null) {
+      saveLanguage(language, userId)
+    }
+  }
 
   suspend fun getSavedLanguage(): AppLanguage
 
@@ -356,28 +377,45 @@ class HamrohRepository(
     }
   }
 
+  override fun getSystemDarkTheme(): Boolean = prefsStore.isSystemDark()
+
+  override fun getSystemLanguage(): AppLanguage = prefsStore.systemLanguage()
+
+  override suspend fun getSavedThemePreference(): ThemePreference = prefsStore.getThemePreference()
+
+  override suspend fun saveThemePreference(preference: ThemePreference) {
+    prefsStore.setThemePreference(preference)
+  }
+
   override suspend fun getSavedDarkTheme(): Boolean = prefsStore.getIsDark()
 
   override suspend fun saveDarkTheme(isDark: Boolean) {
     prefsStore.setIsDark(isDark)
   }
 
-  override suspend fun getSavedLanguage(): AppLanguage = prefsStore.getLanguage()
+  override suspend fun getSavedLanguageOverride(): AppLanguage? = prefsStore.getLanguageOverride()
 
-  override suspend fun saveLanguage(language: AppLanguage, userId: String?) {
-    prefsStore.setLanguage(language)
+  override suspend fun saveLanguageOverride(language: AppLanguage?, userId: String?) {
+    prefsStore.setLanguageOverride(language)
+    val effective = language ?: prefsStore.systemLanguage()
     val token = ensureValidAccessToken()
     if (!userId.isNullOrBlank() && !token.isNullOrBlank()) {
       runCatching {
         api.restPatch(
           table = "profiles",
           query = listOf("id" to "eq.$userId"),
-          body = buildJsonObject { put("language", language.code) },
+          body = buildJsonObject { put("language", effective.code) },
           accessToken = token,
           preferReturn = false,
         )
       }
     }
+  }
+
+  override suspend fun getSavedLanguage(): AppLanguage = prefsStore.getLanguage()
+
+  override suspend fun saveLanguage(language: AppLanguage, userId: String?) {
+    saveLanguageOverride(language, userId)
   }
 
   override suspend fun getCachedDriverSnapshot(userId: String): DriverDashboardSnapshot? =

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Description
@@ -51,9 +52,7 @@ import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.SupportAgent
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.Button
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -83,12 +82,16 @@ import uz.hamroh.app.model.ChatThread
 import uz.hamroh.app.model.DriverVerifState
 import uz.hamroh.app.model.LegalDocStatus
 import uz.hamroh.app.model.LegalDocType
+import uz.hamroh.app.model.ThemePreference
+import uz.hamroh.app.model.UserTab
 import uz.hamroh.app.model.formatSum
+import uz.hamroh.app.model.formatSumOrZero
 import uz.hamroh.app.model.settingsStrings
 import uz.hamroh.app.ui.components.EarningsChartCard
 import uz.hamroh.app.ui.components.HamrohAssetImage
 import uz.hamroh.app.ui.theme.HamrohBrand
 import uz.hamroh.app.ui.theme.HamrohSemantic
+import uz.hamroh.app.ui.theme.HamrohThemeTokens
 import uz.hamroh.app.util.LocationAndIntents
 import uz.hamroh.app.viewmodel.HamrohUiState
 import uz.hamroh.app.viewmodel.HamrohViewModel
@@ -268,6 +271,7 @@ private fun ChatDetailPane(
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
+  val tokens = HamrohThemeTokens.colors
   val bothConfirmed = thread.myConfirmed && thread.otherConfirmed
   val subtitleParts = thread.subtitle.split(" → ")
   val subtitleDisplay =
@@ -313,7 +317,7 @@ private fun ChatDetailPane(
             Icon(
               Icons.Outlined.Phone,
               contentDescription = "Qo‘ng‘iroq qilish",
-              tint = HamrohBrand.TealDeep,
+              tint = tokens.success,
             )
           }
         }
@@ -336,7 +340,7 @@ private fun ChatDetailPane(
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
       Surface(
-        color = if (bothConfirmed) Color(0xFFECFDF5) else MaterialTheme.colorScheme.surfaceContainerLow,
+        color = if (bothConfirmed) tokens.successContainer else MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
       ) {
         Row(
@@ -347,7 +351,7 @@ private fun ChatDetailPane(
           Icon(
             imageVector = if (bothConfirmed) Icons.Outlined.Phone else Icons.Outlined.Lock,
             contentDescription = null,
-            tint = if (bothConfirmed) HamrohBrand.TealDeep else MaterialTheme.colorScheme.primary,
+            tint = if (bothConfirmed) tokens.success else MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(18.dp),
           )
           Column(modifier = Modifier.weight(1f)) {
@@ -363,7 +367,7 @@ private fun ChatDetailPane(
                 },
               style = MaterialTheme.typography.bodySmall,
               fontWeight = FontWeight.Bold,
-              color = if (bothConfirmed) HamrohBrand.TealDeep else MaterialTheme.colorScheme.onSurface,
+              color = if (bothConfirmed) tokens.onSuccessContainer else MaterialTheme.colorScheme.onSurface,
             )
             Text(
               text = "${formatSum(thread.pricePerSeat)} / kishi · ${thread.seats} joy",
@@ -649,6 +653,7 @@ fun ProfileScreen(
   state: HamrohUiState,
   viewModel: HamrohViewModel,
 ) {
+  val tokens = HamrohThemeTokens.colors
   val completedTripsCount = state.bookings.count { it.rawStatus == "completed" }
 
   Column(
@@ -660,9 +665,11 @@ fun ProfileScreen(
         .padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    ElevatedCard(
+    Surface(
       shape = RoundedCornerShape(22.dp),
-      colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+      color = tokens.cardSurface,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      shadowElevation = 2.dp,
       modifier = Modifier.fillMaxWidth(),
     ) {
       Row(
@@ -721,10 +728,12 @@ fun ProfileScreen(
 
     DriverAiInsightsCard(state = state, viewModel = viewModel)
 
-    ElevatedCard(
+    Surface(
       shape = RoundedCornerShape(20.dp),
-      colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-      modifier = Modifier.fillMaxWidth(),
+      color = tokens.cardSurface,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      shadowElevation = 2.dp,
+      modifier = Modifier.fillMaxWidth().testTag("profile_driver_status_card"),
     ) {
       Column(
         modifier = Modifier.padding(16.dp),
@@ -738,6 +747,7 @@ fun ProfileScreen(
           Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
           ) {
             Icon(Icons.Outlined.DirectionsCar, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Text("Haydovchi maqomi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -746,10 +756,10 @@ fun ProfileScreen(
             shape = RoundedCornerShape(100.dp),
             color =
               when (state.driverVerifState) {
-                DriverVerifState.APPROVED -> HamrohBrand.TealMint.copy(alpha = 0.16f)
-                DriverVerifState.DEBT -> MaterialTheme.colorScheme.errorContainer
-                DriverVerifState.REJECTED -> MaterialTheme.colorScheme.errorContainer
-                else -> MaterialTheme.colorScheme.primaryContainer
+                DriverVerifState.APPROVED -> tokens.successContainer
+                DriverVerifState.DEBT, DriverVerifState.REJECTED -> MaterialTheme.colorScheme.errorContainer
+                DriverVerifState.PENDING -> tokens.warningContainer
+                DriverVerifState.UNVERIFIED -> MaterialTheme.colorScheme.primaryContainer
               },
           ) {
             Text(
@@ -758,10 +768,10 @@ fun ProfileScreen(
               fontWeight = FontWeight.Bold,
               color =
                 when (state.driverVerifState) {
-                  DriverVerifState.APPROVED -> HamrohBrand.TealDeep
-                  DriverVerifState.DEBT -> MaterialTheme.colorScheme.onErrorContainer
-                  DriverVerifState.REJECTED -> MaterialTheme.colorScheme.onErrorContainer
-                  else -> MaterialTheme.colorScheme.primary
+                  DriverVerifState.APPROVED -> tokens.onSuccessContainer
+                  DriverVerifState.DEBT, DriverVerifState.REJECTED -> MaterialTheme.colorScheme.onErrorContainer
+                  DriverVerifState.PENDING -> tokens.onWarningContainer
+                  DriverVerifState.UNVERIFIED -> MaterialTheme.colorScheme.primary
                 },
               modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             )
@@ -772,21 +782,41 @@ fun ProfileScreen(
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (state.driverVerifState == DriverVerifState.PENDING) {
+          Text(
+            text = "Hujjatlaringiz moderatorlar tomonidan ko‘rib chiqilmoqda.",
+            style = MaterialTheme.typography.bodySmall,
+            color = tokens.warning,
+          )
+        } else if (state.driverVerifState == DriverVerifState.DEBT) {
+          Text(
+            text = "Komissiya qarzi (${formatSumOrZero(state.walletDebt)}) yopilgach e’lon joylash ochiladi.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+          )
+        }
         if (state.driverVerifState == DriverVerifState.UNVERIFIED || state.driverVerifState == DriverVerifState.REJECTED) {
           OutlinedButton(
             onClick = viewModel::openDriverVerifModal,
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.testTag("profile_driver_verif_button"),
           ) {
-            Text("Hujjatlarni yuborish", fontWeight = FontWeight.SemiBold)
+            Text(
+              text =
+                if (state.driverVerifState == DriverVerifState.REJECTED) "Hujjatlarni qayta yuborish"
+                else "Hujjatlarni yuborish",
+              fontWeight = FontWeight.SemiBold,
+            )
           }
         }
       }
     }
 
-    ElevatedCard(
+    Surface(
       shape = RoundedCornerShape(20.dp),
-      colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+      color = tokens.cardSurface,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      shadowElevation = 2.dp,
       modifier = Modifier.fillMaxWidth(),
     ) {
       Column {
@@ -824,6 +854,7 @@ fun ProfileSettingsScreen(
   state: HamrohUiState,
   viewModel: HamrohViewModel,
 ) {
+  val tokens = HamrohThemeTokens.colors
   val strings = settingsStrings(state.language)
   val termsDoc = viewModel.applicableLegalDocument(LegalDocType.TERMS_OF_SERVICE)
   val privacyDoc = viewModel.applicableLegalDocument(LegalDocType.PRIVACY_POLICY)
@@ -887,23 +918,59 @@ fun ProfileSettingsScreen(
       }
     }
 
-    ElevatedCard(
+    Surface(
       shape = RoundedCornerShape(20.dp),
-      colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+      color = tokens.cardSurface,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      shadowElevation = 2.dp,
       modifier = Modifier.fillMaxWidth(),
     ) {
       Column(
         modifier = Modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
+        val followsSystemLang = state.languagePreference == null
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.fillMaxWidth(),
         ) {
           Icon(Icons.Outlined.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-          Column {
+          Column(modifier = Modifier.weight(1f)) {
             Text(strings.languageSectionTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(strings.languageSectionDesc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          }
+          Surface(
+            onClick = { viewModel.setLanguagePreference(null) },
+            shape = RoundedCornerShape(12.dp),
+            color =
+              if (followsSystemLang) MaterialTheme.colorScheme.primaryContainer
+              else MaterialTheme.colorScheme.surfaceContainerLow,
+            border =
+              BorderStroke(
+                1.dp,
+                if (followsSystemLang) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outlineVariant,
+              ),
+            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("settings_lang_system"),
+          ) {
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+              Text(
+                text =
+                  if (followsSystemLang) "${strings.languageSystemLabel} · ${state.language.shortLabel}"
+                  else strings.languageSystemLabel,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (followsSystemLang) FontWeight.Bold else FontWeight.Medium,
+                color =
+                  if (followsSystemLang) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
           }
         }
         Row(
@@ -911,20 +978,27 @@ fun ProfileSettingsScreen(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           AppLanguage.entries.forEach { lang ->
-            val selected = state.language == lang
+            val explicitSelected = state.languagePreference == lang
+            val effectiveActive = state.language == lang
             Surface(
-              onClick = { viewModel.setLanguage(lang) },
+              onClick = { viewModel.setLanguagePreference(lang) },
               shape = RoundedCornerShape(12.dp),
               color =
-                if (selected) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceContainerLow,
+                when {
+                  explicitSelected -> MaterialTheme.colorScheme.primaryContainer
+                  effectiveActive && followsSystemLang -> MaterialTheme.colorScheme.surfaceContainerHigh
+                  else -> MaterialTheme.colorScheme.surfaceContainerLow
+                },
               border =
                 BorderStroke(
                   1.dp,
-                  if (selected) MaterialTheme.colorScheme.primary
-                  else MaterialTheme.colorScheme.outlineVariant,
+                  when {
+                    explicitSelected -> MaterialTheme.colorScheme.primary
+                    effectiveActive && followsSystemLang -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                    else -> MaterialTheme.colorScheme.outlineVariant
+                  },
                 ),
-              modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp).testTag("settings_lang_${lang.code}"),
+              modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("settings_lang_${lang.code}"),
             ) {
               Column(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
@@ -936,13 +1010,13 @@ fun ProfileSettingsScreen(
                   style = MaterialTheme.typography.labelSmall,
                   fontWeight = FontWeight.Bold,
                   color =
-                    if (selected) MaterialTheme.colorScheme.primary
+                    if (effectiveActive) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
                   text = lang.nativeName,
                   style = MaterialTheme.typography.labelMedium,
-                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                  fontWeight = if (effectiveActive) FontWeight.Bold else FontWeight.Medium,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )
@@ -953,40 +1027,113 @@ fun ProfileSettingsScreen(
       }
     }
 
-    ElevatedCard(
+    Surface(
       shape = RoundedCornerShape(20.dp),
-      colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+      color = tokens.cardSurface,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      shadowElevation = 2.dp,
       modifier = Modifier.fillMaxWidth(),
     ) {
-      Row(
+      Column(
         modifier = Modifier.fillMaxWidth().padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        Icon(
-          imageVector = if (state.isDark) Icons.Outlined.DarkMode else Icons.Outlined.LightMode,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.primary,
-        )
-        Column(modifier = Modifier.weight(1f)) {
-          Text(strings.darkModeTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-          Text(
-            text = if (state.isDark) strings.darkModeDescOn else strings.darkModeDescOff,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Icon(
+            imageVector =
+              when (state.themePreference) {
+                ThemePreference.SYSTEM -> Icons.Outlined.BrightnessAuto
+                ThemePreference.LIGHT -> Icons.Outlined.LightMode
+                ThemePreference.DARK -> Icons.Outlined.DarkMode
+              },
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
           )
+          Column(modifier = Modifier.weight(1f)) {
+            Text(strings.darkModeTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+              text =
+                when (state.themePreference) {
+                  ThemePreference.SYSTEM ->
+                    "${strings.themeSystemDesc} (${if (state.isDark) strings.themeDarkLabel else strings.themeLightLabel})"
+                  ThemePreference.DARK -> strings.darkModeDescOn
+                  ThemePreference.LIGHT -> strings.darkModeDescOff
+                },
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
         }
-        Switch(
-          checked = state.isDark,
-          onCheckedChange = { viewModel.toggleTheme() },
-          modifier = Modifier.testTag("settings_dark_switch"),
-        )
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          val themeChoices =
+            listOf(
+              Triple(ThemePreference.SYSTEM, Icons.Outlined.BrightnessAuto, strings.themeSystemLabel),
+              Triple(ThemePreference.LIGHT, Icons.Outlined.LightMode, strings.themeLightLabel),
+              Triple(ThemePreference.DARK, Icons.Outlined.DarkMode, strings.themeDarkLabel),
+            )
+          themeChoices.forEach { (pref, icon, label) ->
+            val selected = state.themePreference == pref
+            Surface(
+              onClick = { viewModel.setThemePreference(pref) },
+              shape = RoundedCornerShape(12.dp),
+              color =
+                if (selected) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surfaceContainerLow,
+              border =
+                BorderStroke(
+                  1.dp,
+                  if (selected) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.outlineVariant,
+                ),
+              modifier =
+                Modifier
+                  .weight(1f)
+                  .defaultMinSize(minHeight = 48.dp)
+                  .testTag("settings_theme_${pref.code}"),
+            ) {
+              Column(
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+              ) {
+                Icon(
+                  imageVector = icon,
+                  contentDescription = null,
+                  tint =
+                    if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(18.dp),
+                )
+                Text(
+                  text = label,
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                  color =
+                    if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurface,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+          }
+        }
       }
     }
 
-    ElevatedCard(
+    Surface(
       shape = RoundedCornerShape(20.dp),
-      colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+      color = tokens.cardSurface,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      shadowElevation = 2.dp,
       modifier = Modifier.fillMaxWidth(),
     ) {
       Column(
@@ -1030,9 +1177,11 @@ fun ProfileSettingsScreen(
       }
     }
 
-    ElevatedCard(
+    Surface(
       shape = RoundedCornerShape(20.dp),
-      colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+      color = tokens.cardSurface,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      shadowElevation = 2.dp,
       modifier = Modifier.fillMaxWidth(),
     ) {
       Column(
@@ -1092,7 +1241,7 @@ fun ProfileSettingsScreen(
                 Icon(
                   Icons.Outlined.CheckCircle,
                   contentDescription = null,
-                  tint = if (rec.granted) HamrohBrand.TealDeep else MaterialTheme.colorScheme.onSurfaceVariant,
+                  tint = if (rec.granted) tokens.success else MaterialTheme.colorScheme.onSurfaceVariant,
                   modifier = Modifier.size(16.dp),
                 )
                 Column(modifier = Modifier.weight(1f)) {
@@ -1125,9 +1274,11 @@ fun ProfileSettingsScreen(
       }
     }
 
-    ElevatedCard(
+    Surface(
       shape = RoundedCornerShape(20.dp),
-      colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+      color = tokens.cardSurface,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      shadowElevation = 2.dp,
       modifier = Modifier.fillMaxWidth(),
     ) {
       Column {
@@ -1171,6 +1322,7 @@ private fun LegalDocumentSummaryCard(
   onOpen: () -> Unit,
   testTag: String,
 ) {
+  val tokens = HamrohThemeTokens.colors
   Surface(
     shape = RoundedCornerShape(14.dp),
     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1190,14 +1342,14 @@ private fun LegalDocumentSummaryCard(
         Surface(
           shape = RoundedCornerShape(100.dp),
           color =
-            if (status == LegalDocStatus.ACTIVE) HamrohBrand.TealMint.copy(alpha = 0.16f)
-            else Color(0xFFFEF3C7),
+            if (status == LegalDocStatus.ACTIVE) tokens.successContainer
+            else tokens.warningContainer,
         ) {
           Text(
             text = "${status.labelUz} · v$version",
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            color = if (status == LegalDocStatus.ACTIVE) HamrohBrand.TealDeep else HamrohBrand.AmberDeep,
+            color = if (status == LegalDocStatus.ACTIVE) tokens.onSuccessContainer else tokens.onWarningContainer,
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
           )
         }
@@ -1223,11 +1375,14 @@ private fun WalletCard(
   state: HamrohUiState,
   viewModel: HamrohViewModel,
 ) {
-  val isDebt = state.walletDebt > 0
+  val debtSafe = state.walletDebt.coerceAtLeast(0)
+  val bonusSafe = state.walletBonusBalance.coerceAtLeast(0)
+  val personalSafe = state.walletPersonalBalance.coerceAtLeast(0)
+  val isDebt = debtSafe > 0
   Surface(
     shape = RoundedCornerShape(22.dp),
     color = Color.Transparent,
-    modifier = Modifier.fillMaxWidth(),
+    modifier = Modifier.fillMaxWidth().testTag("wallet_card"),
   ) {
     Box(
       modifier =
@@ -1270,16 +1425,21 @@ private fun WalletCard(
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
           )
           Surface(
             shape = RoundedCornerShape(100.dp),
             color = Color.White.copy(alpha = 0.18f),
           ) {
             Text(
-              text = if (isDebt) "Qarz: ${formatSum(state.walletDebt)}" else "Faol balans",
+              text = if (isDebt) "Qarz: ${formatSumOrZero(debtSafe)}" else "Faol balans",
               style = MaterialTheme.typography.labelSmall,
               fontWeight = FontWeight.Bold,
               color = Color.White,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
               modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             )
           }
@@ -1287,24 +1447,44 @@ private fun WalletCard(
 
         Row(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(18.dp),
+          horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
           Column(modifier = Modifier.weight(1f)) {
-            Text("Bonus hisob", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.78f))
             Text(
-              text = formatSum(state.walletBonusBalance),
-              style = MaterialTheme.typography.titleLarge,
+              text = "Bonus hisob",
+              style = MaterialTheme.typography.labelSmall,
+              color = Color.White.copy(alpha = 0.78f),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              text = formatSumOrZero(bonusSafe),
+              style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.ExtraBold,
               color = Color.White,
+              maxLines = 1,
+              softWrap = false,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.testTag("wallet_bonus_balance"),
             )
           }
           Column(modifier = Modifier.weight(1f)) {
-            Text("Shaxsiy hisob", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.78f))
             Text(
-              text = formatSum(state.walletPersonalBalance),
-              style = MaterialTheme.typography.titleLarge,
+              text = "Shaxsiy hisob",
+              style = MaterialTheme.typography.labelSmall,
+              color = Color.White.copy(alpha = 0.78f),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              text = formatSumOrZero(personalSafe),
+              style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.ExtraBold,
               color = Color.White,
+              maxLines = 1,
+              softWrap = false,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.testTag("wallet_personal_balance"),
             )
           }
         }
@@ -1397,9 +1577,12 @@ private fun DriverAiInsightsCard(
   state: HamrohUiState,
   viewModel: HamrohViewModel,
 ) {
-  ElevatedCard(
+  val tokens = HamrohThemeTokens.colors
+  Surface(
     shape = RoundedCornerShape(20.dp),
-    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+    color = tokens.cardSurface,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    shadowElevation = 2.dp,
     modifier = Modifier.fillMaxWidth().testTag("profile_ai_insights_card"),
   ) {
     Column(
@@ -1414,6 +1597,7 @@ private fun DriverAiInsightsCard(
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.weight(1f).padding(end = 8.dp),
         ) {
           Icon(
             Icons.Outlined.AutoAwesome,
@@ -1431,7 +1615,7 @@ private fun DriverAiInsightsCard(
           enabled = !state.profileAiLoading,
           shape = RoundedCornerShape(10.dp),
           contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-          modifier = Modifier.testTag("profile_ai_analyze_button"),
+          modifier = Modifier.defaultMinSize(minHeight = 40.dp).testTag("profile_ai_analyze_button"),
         ) {
           if (state.profileAiLoading) {
             CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Color.White)
@@ -1453,6 +1637,36 @@ private fun DriverAiInsightsCard(
             color = MaterialTheme.colorScheme.onErrorContainer,
             modifier = Modifier.padding(12.dp),
           )
+        }
+      } else if (state.profileAiNotice != null) {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          modifier = Modifier.fillMaxWidth().testTag("profile_ai_empty_notice"),
+        ) {
+          Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+              text = state.profileAiNotice,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            OutlinedButton(
+              onClick = { viewModel.setTab(UserTab.HOME) },
+              shape = RoundedCornerShape(10.dp),
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+              modifier = Modifier.testTag("profile_ai_empty_cta"),
+            ) {
+              Text(
+                text = "Yo‘lovchi so‘rovlariga o‘tish",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+          }
         }
       } else if (state.profileAiInsight.isNotBlank()) {
         Surface(
