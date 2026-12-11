@@ -262,9 +262,7 @@ data class NotificationItem(
 @Serializable
 data class DriverVerificationDto(
   val id: String = "",
-  @SerialName("driver_id") val driverId: String = "",
-  @SerialName("driver_name") val driverName: String? = null,
-  val phone: String? = null,
+  @SerialName("user_id") val userId: String = "",
   @SerialName("doc_type") val docType: String? = null,
   @SerialName("license_number") val licenseNumber: String? = null,
   val pinfl: String? = null,
@@ -275,7 +273,6 @@ data class DriverVerificationDto(
   @SerialName("car_color") val carColor: String? = null,
   @SerialName("car_plate") val carPlate: String? = null,
   val status: String = "pending",
-  @SerialName("debt_balance") val debtBalance: Int? = 0,
   @SerialName("rejection_reason") val rejectionReason: String? = null,
   @SerialName("created_at") val createdAt: String? = null,
 )
@@ -513,9 +510,9 @@ fun NotificationItem.toUi(): UiNotificationItem {
 fun DriverVerificationDto.toUi(fallbackName: String = "Haydovchi"): VerificationItem =
   VerificationItem(
     id = id,
-    driverId = driverId,
-    driverName = driverName?.takeIf { it.isNotBlank() } ?: fallbackName,
-    phone = phone.orEmpty(),
+    driverId = userId,
+    driverName = fallbackName,
+    phone = "",
     submittedAt = createdAt.orEmpty().take(10),
     docType = docType.orEmpty(),
     licenseNumber = licenseNumber.orEmpty(),
@@ -527,7 +524,7 @@ fun DriverVerificationDto.toUi(fallbackName: String = "Haydovchi"): Verification
     carColor = carColor.orEmpty(),
     carPlate = carPlate.orEmpty(),
     status = status,
-    debt = debtBalance ?: 0,
+    debt = 0,
     rejectionReason = rejectionReason.orEmpty(),
   )
 

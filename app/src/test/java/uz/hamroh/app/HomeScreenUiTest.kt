@@ -542,8 +542,8 @@ private class UiTestDataSource(
   override suspend fun respondToProposal(messageId: String, accept: Boolean): RepoResult<Unit> = RepoResult.Ok(Unit)
   override fun observeBookingMessages(bookingId: String): Flow<MessageDto> = flowOf()
   override suspend fun fetchMyDriverVerification(userId: String): DriverVerificationDto? =
-    driverStatus?.let { DriverVerificationDto(id = "dv_1", driverId = userId, status = it) }
-  override suspend fun submitDriverVerification(userId: String, fullName: String, phone: String, carModel: String, carColor: String, carPlate: String, licenseNumber: String, docType: String, pinfl: String, drivingLicense: String, registrationCert: String, vin: String): RepoResult<DriverVerificationDto> = RepoResult.Err("unused")
+    driverStatus?.let { DriverVerificationDto(id = "dv_1", userId = userId, status = it) }
+  override suspend fun submitDriverVerification(userId: String, carModel: String, carColor: String, carPlate: String, licenseNumber: String, docType: String, pinfl: String, drivingLicense: String, registrationCert: String, vin: String): RepoResult<Unit> = RepoResult.Err("unused")
   override suspend fun fetchNotifications(userId: String): List<RemoteNotificationItem> = emptyList()
   override suspend fun markNotificationRead(notifId: String) = Unit
   override suspend fun markAllNotificationsRead(userId: String) = Unit

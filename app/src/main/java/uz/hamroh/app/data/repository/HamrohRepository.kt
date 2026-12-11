@@ -63,6 +63,38 @@ import uz.hamroh.app.data.model.NotificationItem as RemoteNotificationItem
 internal const val BOOKINGS_SELECT_COLUMNS =
   "id,trip_id,request_id,driver_id,passenger_id,created_by,from_district,to_district,trip_date,trip_time,passengers,final_price,status,payment_method,created_at"
 
+/** Only columns the `authenticated` role may SELECT; reviewed_*, *_doc_url and car_photo_url are not readable. */
+internal const val DRIVER_VERIFICATION_SELECT_COLUMNS =
+  "id,user_id,doc_type,license_number,car_model,car_color,car_plate,status,rejection_reason,created_at,pinfl,driving_license,registration_certificate,vin"
+
+internal const val DRIVER_VERIFICATION_LOAD_ERROR = "Ariza holatini yuklab bo‘lmadi. Qayta urinib ko‘ring."
+
+/** Insert payload for `driver_verifications`; status, id and timestamps are set by the database. */
+internal fun buildDriverVerificationInsert(
+  userId: String,
+  carModel: String,
+  carColor: String,
+  carPlate: String,
+  licenseNumber: String,
+  docType: String,
+  pinfl: String,
+  drivingLicense: String,
+  registrationCert: String,
+  vin: String,
+): JsonObject =
+  buildJsonObject {
+    put("user_id", userId)
+    put("doc_type", docType)
+    put("license_number", licenseNumber)
+    put("pinfl", pinfl)
+    put("driving_license", drivingLicense)
+    put("registration_certificate", registrationCert)
+    put("vin", vin)
+    put("car_model", carModel)
+    put("car_color", carColor)
+    put("car_plate", carPlate)
+  }
+
 sealed class RepoResult<out T> {
   data class Ok<T>(val data: T) : RepoResult<T>()
 
@@ -208,10 +240,12 @@ interface HamrohDataSource {
 
   suspend fun fetchMyDriverVerification(userId: String): DriverVerificationDto?
 
+  /** Like [fetchMyDriverVerification], but reports a load failure instead of hiding it as "no application". */
+  suspend fun loadMyDriverVerification(userId: String): RepoResult<DriverVerificationDto?> =
+    RepoResult.Ok(fetchMyDriverVerification(userId))
+
   suspend fun submitDriverVerification(
     userId: String,
-    fullName: String,
-    phone: String,
     carModel: String,
     carColor: String,
     carPlate: String,
@@ -221,7 +255,7 @@ interface HamrohDataSource {
     drivingLicense: String,
     registrationCert: String,
     vin: String,
-  ): RepoResult<DriverVerificationDto>
+  ): RepoResult<Unit>
 
   suspend fun fetchNotifications(userId: String): List<RemoteNotificationItem>
 
@@ -446,11 +480,11 @@ class HamrohRepository(
     }
   }
 
-  private suspend fun ensureDriverModeAfterSignUp(userId: String, token: String): ProfileDto? {
+  internal suspend fun ensureDriverModeAfterSignUp(userId: String, token: String): ProfileDto? {
     val existing = fetchMyProfile(userId)
     val existingMode = existing?.mode?.trim()?.lowercase().orEmpty()
-    if (existingMode == "driver") return existing
-    if (existingMode.isNotEmpty()) return existing
+    // The DB default for a fresh profile is 'passenger'; a driver-app sign-up must flip it to 'driver'.
+    if (existingMode.isNotEmpty() && existingMode != "passenger") return existing
     var patchSucceeded = false
     val patched =
       runCatching {
@@ -1171,23 +1205,33 @@ class HamrohRepository(
     return api.observeBookingMessages(bookingId, token)
   }
 
-  override suspend fun fetchMyDriverVerification(userId: String): DriverVerificationDto? {
-    val token = ensureValidAccessToken() ?: return null
-    val raw =
-      runCatching {
+  override suspend fun fetchMyDriverVerification(userId: String): DriverVerificationDto? =
+    (loadMyDriverVerification(userId) as? RepoResult.Ok)?.data
+
+  override suspend fun loadMyDriverVerification(userId: String): RepoResult<DriverVerificationDto?> {
+    val token = ensureValidAccessToken() ?: return RepoResult.Err("Avtorizatsiya talab qilinadi")
+    return try {
+      val raw =
         api.restGet(
           table = "driver_verifications",
-          query = listOf("driver_id" to "eq.$userId", "order" to "created_at.desc", "limit" to "1"),
+          query =
+            listOf(
+              "select" to DRIVER_VERIFICATION_SELECT_COLUMNS,
+              "user_id" to "eq.$userId",
+              "order" to "created_at.desc",
+              "limit" to "1",
+            ),
           accessToken = token,
         )
-      }.getOrNull() ?: return null
-    return runCatching { json.decodeFromString<List<DriverVerificationDto>>(raw).firstOrNull() }.getOrNull()
+      RepoResult.Ok(json.decodeFromString<List<DriverVerificationDto>>(raw).firstOrNull())
+    } catch (e: Throwable) {
+      android.util.Log.w("HamrohRepository", "fetchMyDriverVerification failed: ${e.message}")
+      RepoResult.Err(DRIVER_VERIFICATION_LOAD_ERROR)
+    }
   }
 
   override suspend fun submitDriverVerification(
     userId: String,
-    fullName: String,
-    phone: String,
     carModel: String,
     carColor: String,
     carPlate: String,
@@ -1197,31 +1241,19 @@ class HamrohRepository(
     drivingLicense: String,
     registrationCert: String,
     vin: String,
-  ): RepoResult<DriverVerificationDto> {
+  ): RepoResult<Unit> {
     val token = ensureValidAccessToken() ?: return RepoResult.Err("Avtorizatsiya talab qilinadi")
     return try {
-      val raw =
-        api.restPost(
-          table = "driver_verifications",
-          body =
-            buildJsonObject {
-              put("driver_id", userId)
-              put("driver_name", fullName)
-              put("phone", phone)
-              put("car_model", carModel)
-              put("car_color", carColor)
-              put("car_plate", carPlate)
-              put("license_number", licenseNumber)
-              put("doc_type", docType)
-              put("pinfl", pinfl)
-              put("driving_license", drivingLicense)
-              put("registration_certificate", registrationCert)
-              put("vin", vin)
-              put("status", "pending")
-            },
-          accessToken = token,
-        )
-      RepoResult.Ok(json.decodeFromString<List<DriverVerificationDto>>(raw).first())
+      // return=minimal: the new row has unreadable columns, so asking for it back would fail the request.
+      api.restPost(
+        table = "driver_verifications",
+        body = buildDriverVerificationInsert(
+          userId, carModel, carColor, carPlate, licenseNumber, docType, pinfl, drivingLicense, registrationCert, vin,
+        ),
+        accessToken = token,
+        preferReturn = false,
+      )
+      RepoResult.Ok(Unit)
     } catch (e: Throwable) {
       RepoResult.Err(e.message ?: "Hujjatlar yuborilmadi")
     }

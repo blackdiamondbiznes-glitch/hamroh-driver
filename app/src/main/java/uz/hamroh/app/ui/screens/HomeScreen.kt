@@ -205,6 +205,15 @@ private fun DriverHomeContent(
   val activeDriverBookingSeats =
     state.bookings.filter { it.rawStatus in listOf("confirmed", "in_progress") }.sumOf { it.party }
 
+  if (state.driverVerifLoadError.isNotBlank()) {
+    Text(
+      text = state.driverVerifLoadError,
+      style = MaterialTheme.typography.bodySmall,
+      color = HamrohSemantic.Rose,
+      modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("driver_verif_load_error"),
+    )
+  }
+
   if (isVerifBlocked) {
     Surface(
       shape = RoundedCornerShape(18.dp),

@@ -46,6 +46,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -91,8 +92,11 @@ import uz.hamroh.app.ui.theme.HamrohSemantic
 import uz.hamroh.app.ui.theme.HamrohThemeTokens
 import uz.hamroh.app.util.GpsIssueKind
 import uz.hamroh.app.util.LocationAndIntents
+import uz.hamroh.app.viewmodel.DriverDocType
+import uz.hamroh.app.viewmodel.DriverVerificationForm
 import uz.hamroh.app.viewmodel.HamrohUiState
 import uz.hamroh.app.viewmodel.HamrohViewModel
+import uz.hamroh.app.viewmodel.validateDriverVerificationForm
 
 @Composable
 fun HamrohModalsHost(
@@ -190,9 +194,7 @@ fun HamrohModalsHost(
     DriverVerificationModal(
       initialCar = state.carInfo,
       rejectionReason = state.driverRejectionReason,
-      onSubmit = { model, color, plate, license ->
-        viewModel.submitDriverVerification(model, color, plate, license)
-      },
+      onSubmit = viewModel::submitDriverVerification,
       onDismiss = viewModel::closeDriverVerifModal,
     )
   }
@@ -920,13 +922,18 @@ private fun BookingCodeModal(
 private fun DriverVerificationModal(
   initialCar: String,
   rejectionReason: String = "",
-  onSubmit: (model: String, color: String, plate: String, license: String) -> Unit,
+  onSubmit: (DriverVerificationForm) -> Unit,
   onDismiss: () -> Unit,
 ) {
+  var docType by remember { mutableStateOf(DriverDocType.ID_CARD) }
   var carModel by remember { mutableStateOf(initialCar.substringBefore("·").trim()) }
   var carColor by remember { mutableStateOf(initialCar.substringAfter("·", "").trim()) }
   var carPlate by remember { mutableStateOf("") }
   var license by remember { mutableStateOf("") }
+  var pinfl by remember { mutableStateOf("") }
+  var drivingLicense by remember { mutableStateOf("") }
+  var registrationCert by remember { mutableStateOf("") }
+  var vin by remember { mutableStateOf("") }
   var formError by remember { mutableStateOf<String?>(null) }
 
   Dialog(onDismissRequest = onDismiss) {
@@ -975,12 +982,52 @@ private fun DriverVerificationModal(
           singleLine = true,
           modifier = Modifier.fillMaxWidth(),
         )
+        Text("Shaxsni tasdiqlovchi hujjat", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          DriverDocType.entries.forEach { type ->
+            FilterChip(
+              selected = docType == type,
+              onClick = { docType = type; formError = null },
+              label = { Text(type.label) },
+              modifier = Modifier.testTag("driver_doc_type_${type.dbValue}"),
+            )
+          }
+        }
         OutlinedTextField(
           value = license,
           onValueChange = { license = it; formError = null },
-          label = { Text("Guvohnoma seriya va raqami") },
+          label = { Text("${docType.label} seriyasi va raqami (AA1234567)") },
           singleLine = true,
           modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+          value = pinfl,
+          onValueChange = { pinfl = it.filter(Char::isDigit).take(14); formError = null },
+          label = { Text("JShShIR (14 ta raqam)") },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+          value = drivingLicense,
+          onValueChange = { drivingLicense = it; formError = null },
+          label = { Text("Haydovchilik guvohnomasi (AB123456)") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+          value = registrationCert,
+          onValueChange = { registrationCert = it; formError = null },
+          label = { Text("Ro‘yxatdan o‘tish guvohnomasi (AB123456)") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+          value = vin,
+          onValueChange = { vin = it.take(17).uppercase(); formError = null },
+          label = { Text("VIN raqami (17 ta belgi)") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("driver_vin_field"),
         )
         if (formError != null) {
           Text(formError!!, style = MaterialTheme.typography.bodySmall, color = HamrohSemantic.Rose)
@@ -994,11 +1041,20 @@ private fun DriverVerificationModal(
           }
           Button(
             onClick = {
-              if (carModel.isBlank() || carPlate.isBlank() || license.isBlank()) {
-                formError = "Barcha maydonlarni to‘ldiring."
-              } else {
-                onSubmit(carModel, carColor, carPlate, license)
-              }
+              val form =
+                DriverVerificationForm(
+                  docType = docType,
+                  carModel = carModel,
+                  carColor = carColor,
+                  carPlate = carPlate,
+                  licenseNumber = license,
+                  pinfl = pinfl,
+                  drivingLicense = drivingLicense,
+                  registrationCert = registrationCert,
+                  vin = vin,
+                )
+              formError = validateDriverVerificationForm(form)
+              if (formError == null) onSubmit(form)
             },
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.weight(1f).testTag("submit_driver_verif_button"),

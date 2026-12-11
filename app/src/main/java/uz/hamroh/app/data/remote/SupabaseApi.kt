@@ -260,7 +260,7 @@ class SupabaseApi(
       client.post("${baseUrl()}/rest/v1/$table") {
         header("apikey", anonKey())
         header(HttpHeaders.Authorization, "Bearer $accessToken")
-        if (preferReturn) header("Prefer", "return=representation")
+        header("Prefer", if (preferReturn) "return=representation" else "return=minimal")
         contentType(ContentType.Application.Json)
         setBody(body.toString())
       }

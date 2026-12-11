@@ -222,6 +222,7 @@ data class HamrohUiState(
   val myListings: List<ListingItem> = emptyList(),
   val tripsSubTab: TripsSubTab = TripsSubTab.BOOKINGS,
   val driverVerifState: DriverVerifState = DriverVerifState.UNVERIFIED,
+  val driverVerifLoadError: String = "",
   val driverRejectionReason: String = "",
   val showPassengerUpgradeScreen: Boolean = false,
   val isUpgradingPassengerToDriver: Boolean = false,
@@ -1045,7 +1046,8 @@ class HamrohViewModel(
       }
     val profileDef = async { if (uid.isNotBlank()) repository.fetchMyProfile(uid) else null }
     val walletDef = async { if (uid.isNotBlank()) repository.fetchWallet(uid) else null }
-    val verifDef = async { if (uid.isNotBlank()) repository.fetchMyDriverVerification(uid) else null }
+    val verifDef =
+      async { if (uid.isNotBlank()) repository.loadMyDriverVerification(uid) else RepoResult.Ok(null) }
 
     geoJob.await()
     val requestDtos = requestsDef.await()
@@ -1149,9 +1151,14 @@ class HamrohViewModel(
         }
       }
       val wallet = walletDef.await()
-      val verifDto = verifDef.await()
+      val verifRes = verifDef.await()
+      val verifLoadError = (verifRes as? RepoResult.Err)?.message.orEmpty()
+      val verifDto = (verifRes as? RepoResult.Ok)?.data
       val debt = (wallet?.debtBalance ?: wallet?.commissionDebt ?: 0).coerceAtLeast(0)
-      val (verifState, rejectionReason) = resolveDriverVerification(verifDto, debt)
+      val (resolvedState, resolvedReason) = resolveDriverVerification(verifDto, debt)
+      // On a failed load keep the last known state instead of downgrading the driver to "unverified".
+      val verifState = if (verifLoadError.isNotEmpty()) _uiState.value.driverVerifState else resolvedState
+      val rejectionReason = if (verifLoadError.isNotEmpty()) _uiState.value.driverRejectionReason else resolvedReason
       val carFromVerif =
         verifDto?.let {
           listOfNotNull(it.carModel, it.carColor, it.carPlate).filter { part -> part.isNotBlank() }.joinToString(" · ")
@@ -1166,6 +1173,7 @@ class HamrohViewModel(
           ratingCount = (profile?.ratingCount ?: s.ratingCount).coerceAtLeast(0),
           driverVerifState = verifState,
           driverRejectionReason = rejectionReason,
+          driverVerifLoadError = verifLoadError,
         )
       }
     }
@@ -1561,34 +1569,27 @@ class HamrohViewModel(
     _uiState.update { it.copy(showDriverVerifModal = false) }
   }
 
-  fun submitDriverVerification(
-    carModel: String,
-    carColor: String,
-    carPlate: String,
-    licenseNumber: String,
-    docType: String = "Haydovchilik guvohnomasi",
-    pinfl: String = "",
-    drivingLicense: String = "",
-    registrationCert: String = "",
-    vin: String = "",
-  ) {
+  internal fun submitDriverVerification(form: DriverVerificationForm) {
     val s = _uiState.value
+    val validationError = validateDriverVerificationForm(form)
+    if (validationError != null) {
+      showToast(validationError)
+      return
+    }
     viewModelScope.launch {
       when (
         val res =
           repository.submitDriverVerification(
             userId = s.currentUserId,
-            fullName = s.profileName,
-            phone = s.profilePhone,
-            carModel = carModel.trim(),
-            carColor = carColor.trim(),
-            carPlate = carPlate.trim(),
-            licenseNumber = licenseNumber.trim(),
-            docType = docType.trim(),
-            pinfl = pinfl.trim(),
-            drivingLicense = drivingLicense.trim().ifEmpty { licenseNumber.trim() },
-            registrationCert = registrationCert.trim(),
-            vin = vin.trim(),
+            carModel = form.carModel.trim(),
+            carColor = form.carColor.trim(),
+            carPlate = form.carPlate.trim(),
+            licenseNumber = normalizeSeries(form.licenseNumber),
+            docType = form.docType.dbValue,
+            pinfl = form.pinfl.filterNot { it.isWhitespace() },
+            drivingLicense = normalizeSeries(form.drivingLicense),
+            registrationCert = normalizeSeries(form.registrationCert),
+            vin = normalizeVin(form.vin),
           )
       ) {
         is RepoResult.Ok -> {
@@ -1597,6 +1598,7 @@ class HamrohViewModel(
               showDriverVerifModal = false,
               driverVerifState = DriverVerifState.PENDING,
               driverRejectionReason = "",
+              driverVerifLoadError = "",
             )
           }
           showToast("Hujjatlar tekshiruvga yuborildi!")

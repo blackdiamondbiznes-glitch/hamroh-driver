@@ -467,7 +467,7 @@ class HamrohUnitTests {
 
     val pending =
       uz.hamroh.app.viewmodel.resolveDriverVerification(
-        uz.hamroh.app.data.model.DriverVerificationDto(id = "dv1", driverId = "u1", status = "pending"),
+        uz.hamroh.app.data.model.DriverVerificationDto(id = "dv1", userId = "u1", status = "pending"),
         debt = 0,
       )
     assertEquals(uz.hamroh.app.model.DriverVerifState.PENDING, pending.first)
@@ -480,7 +480,7 @@ class HamrohUnitTests {
       uz.hamroh.app.viewmodel.resolveDriverVerification(
         uz.hamroh.app.data.model.DriverVerificationDto(
           id = "dv2",
-          driverId = "u1",
+          userId = "u1",
           status = "rejected",
           rejectionReason = "Guvohnoma surati xira",
         ),
@@ -495,7 +495,7 @@ class HamrohUnitTests {
 
     val approved =
       uz.hamroh.app.viewmodel.resolveDriverVerification(
-        uz.hamroh.app.data.model.DriverVerificationDto(id = "dv3", driverId = "u1", status = "approved"),
+        uz.hamroh.app.data.model.DriverVerificationDto(id = "dv3", userId = "u1", status = "approved"),
         debt = 0,
       )
     assertEquals(uz.hamroh.app.model.DriverVerifState.APPROVED, approved.first)
@@ -503,7 +503,7 @@ class HamrohUnitTests {
 
     val approvedWithDebt =
       uz.hamroh.app.viewmodel.resolveDriverVerification(
-        uz.hamroh.app.data.model.DriverVerificationDto(id = "dv4", driverId = "u1", status = "approved"),
+        uz.hamroh.app.data.model.DriverVerificationDto(id = "dv4", userId = "u1", status = "approved"),
         debt = 15000,
       )
     assertEquals(uz.hamroh.app.model.DriverVerifState.DEBT, approvedWithDebt.first)
@@ -690,5 +690,93 @@ class HamrohUnitTests {
       "App Check xatosi",
       uz.hamroh.app.viewmodel.formatAiUserError(IllegalStateException("App Check xatosi")),
     )
+  }
+
+  private fun validForm() =
+    uz.hamroh.app.viewmodel.DriverVerificationForm(
+      docType = uz.hamroh.app.viewmodel.DriverDocType.PASSPORT,
+      carModel = "Chevrolet Cobalt",
+      carColor = "Oq",
+      carPlate = "70 A 452 BA",
+      licenseNumber = "aa 1234567",
+      pinfl = "31501900123456",
+      drivingLicense = "ab123456",
+      registrationCert = "TA 123456",
+      vin = "1m8gdm9axkp042788",
+    )
+
+  @Test
+  fun driverDocTypes_matchDatabaseCheckConstraintAndUzbekLabels() {
+    val types = uz.hamroh.app.viewmodel.DriverDocType.entries
+    assertEquals(listOf("id_card", "passport"), types.map { it.dbValue })
+    assertEquals(listOf("ID karta", "Pasport"), types.map { it.label })
+  }
+
+  @Test
+  fun vinValidation_matchesDatabaseRules() {
+    assertTrue(uz.hamroh.app.viewmodel.isValidVin("1M8GDM9AXKP042788"))
+    assertTrue(uz.hamroh.app.viewmodel.isValidVin("1m8g-dm9a xkp042788"))
+    assertFalse(uz.hamroh.app.viewmodel.isValidVin("1M8GDM9A1KP042788")) // wrong check digit
+    assertFalse(uz.hamroh.app.viewmodel.isValidVin("1M8GDM9AXKP04278")) // 16 chars
+    assertFalse(uz.hamroh.app.viewmodel.isValidVin("1M8GDM9AXKP04278O")) // letter O is forbidden
+    assertFalse(uz.hamroh.app.viewmodel.isValidVin(""))
+  }
+
+  @Test
+  fun driverVerificationForm_acceptsValidInputAndRequiresVin() {
+    assertNull(uz.hamroh.app.viewmodel.validateDriverVerificationForm(validForm()))
+    val noVin = uz.hamroh.app.viewmodel.validateDriverVerificationForm(validForm().copy(vin = ""))
+    assertEquals("VIN raqamini kiriting.", noVin)
+    assertTrue(
+      uz.hamroh.app.viewmodel.validateDriverVerificationForm(validForm().copy(vin = "1M8GDM9A1KP042788"))
+        ?.startsWith("VIN") == true
+    )
+  }
+
+  @Test
+  fun driverVerificationForm_rejectsMalformedDocuments() {
+    val v = ::validForm
+    assertTrue(uz.hamroh.app.viewmodel.validateDriverVerificationForm(v().copy(licenseNumber = "A1234567")) != null)
+    assertTrue(uz.hamroh.app.viewmodel.validateDriverVerificationForm(v().copy(pinfl = "123")) != null)
+    assertTrue(uz.hamroh.app.viewmodel.validateDriverVerificationForm(v().copy(drivingLicense = "AB12345")) != null)
+    assertTrue(uz.hamroh.app.viewmodel.validateDriverVerificationForm(v().copy(registrationCert = "")) != null)
+    assertTrue(uz.hamroh.app.viewmodel.validateDriverVerificationForm(v().copy(carModel = " ")) != null)
+    assertTrue(uz.hamroh.app.viewmodel.validateDriverVerificationForm(v().copy(carPlate = "")) != null)
+  }
+
+  @Test
+  fun driverVerificationInsert_usesRealColumnNamesOnly() {
+    val body =
+      uz.hamroh.app.data.repository.buildDriverVerificationInsert(
+        userId = "u1",
+        carModel = "Cobalt",
+        carColor = "Oq",
+        carPlate = "70 A 452 BA",
+        licenseNumber = "AA1234567",
+        docType = "passport",
+        pinfl = "31501900123456",
+        drivingLicense = "AB123456",
+        registrationCert = "TA123456",
+        vin = "1M8GDM9AXKP042788",
+      )
+    assertEquals(
+      setOf(
+        "user_id", "doc_type", "license_number", "pinfl", "driving_license",
+        "registration_certificate", "vin", "car_model", "car_color", "car_plate",
+      ),
+      body.keys,
+    )
+  }
+
+  @Test
+  fun driverVerificationDto_decodesLiveRowShapeWithUserId() {
+    val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    val dto =
+      json.decodeFromString<uz.hamroh.app.data.model.DriverVerificationDto>(
+        """{"id":"dv1","user_id":"u1","doc_type":"passport","status":"rejected","rejection_reason":"Xira","vin":"1M8GDM9AXKP042788"}""",
+      )
+    assertEquals("u1", dto.userId)
+    assertEquals("rejected", dto.status)
+    assertEquals("u1", dto.toUi().driverId)
   }
 }

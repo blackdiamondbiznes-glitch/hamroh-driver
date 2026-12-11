@@ -284,7 +284,7 @@ class ExampleRobolectricTest {
 
   @Test
   fun signUp_registersNewUserAsDriver() = runTest {
-    val fakeRepo = FakeHamrohDataSource(mode = null, adminRole = null)
+    val fakeRepo = FakeHamrohDataSource(mode = "passenger", adminRole = null)
     val vm = HamrohViewModel(fakeRepo)
     advanceUntilIdle()
 
@@ -882,7 +882,8 @@ private class FakeHamrohDataSource(
   }
 
   override suspend fun signUp(phoneDigits9: String, password: String, fullName: String): RepoResult<AuthSessionResult> {
-    if (mode.isNullOrBlank()) {
+    // Mirrors HamrohRepository.ensureDriverModeAfterSignUp: a fresh DB profile defaults to 'passenger'.
+    if (mode.isNullOrBlank() || mode == "passenger") {
       mode = "driver"
     }
     signUpModeRecorded = "driver"
@@ -1054,15 +1055,13 @@ private class FakeHamrohDataSource(
     driverStatus?.let {
       DriverVerificationDto(
         id = "dv_1",
-        driverId = userId,
+        userId = userId,
         status = it,
         rejectionReason = driverRejectionReason,
       )
     }
   override suspend fun submitDriverVerification(
     userId: String,
-    fullName: String,
-    phone: String,
     carModel: String,
     carColor: String,
     carPlate: String,
@@ -1072,7 +1071,7 @@ private class FakeHamrohDataSource(
     drivingLicense: String,
     registrationCert: String,
     vin: String,
-  ): RepoResult<DriverVerificationDto> = RepoResult.Err("unused")
+  ): RepoResult<Unit> = RepoResult.Err("unused")
   override suspend fun fetchNotifications(userId: String): List<RemoteNotificationItem> = emptyList()
   override suspend fun markNotificationRead(notifId: String) = Unit
   override suspend fun markAllNotificationsRead(userId: String) = Unit
