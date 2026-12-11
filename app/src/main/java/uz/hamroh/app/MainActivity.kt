@@ -7,10 +7,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import androidx.lifecycle.viewmodel.compose.viewModel
 import uz.hamroh.app.ai.configureAppCheck
 import uz.hamroh.app.model.AppLanguage
@@ -37,6 +43,18 @@ class MainActivity : ComponentActivity() {
       }
       LaunchedEffect(systemLanguage) {
         viewModel.syncSystemLanguage(systemLanguage)
+      }
+
+      // No realtime feed for trips/requests/bookings: refresh on resume and poll while the app is visible.
+      val lifecycleOwner = LocalLifecycleOwner.current
+      val signedIn by rememberUpdatedState(uiState.isAuthenticated)
+      LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+          while (isActive) {
+            if (signedIn) viewModel.refreshAllData()
+            delay(LISTINGS_POLL_INTERVAL_MS)
+          }
+        }
       }
 
       val effectiveDark =
@@ -75,3 +93,5 @@ class MainActivity : ComponentActivity() {
     }
   }
 }
+
+private const val LISTINGS_POLL_INTERVAL_MS = 12_000L
