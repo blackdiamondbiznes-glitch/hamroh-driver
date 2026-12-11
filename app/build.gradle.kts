@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -61,6 +63,24 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+  }
+
+  // App Check debug token for debug builds only; read from gitignored local.properties or the environment.
+  val appCheckDebugToken: String = run {
+    val props = Properties()
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { props.load(it) }
+    props.getProperty("appcheck.debugToken")?.trim()?.takeIf { it.isNotEmpty() }
+      ?: System.getenv("FIREBASE_APPCHECK_DEBUG_TOKEN").orEmpty().trim()
+  }
+
+  buildTypes {
+    debug {
+      buildConfigField("String", "APPCHECK_DEBUG_TOKEN", "\"${appCheckDebugToken.replace("\"", "")}\"")
+    }
+    release {
+      buildConfigField("String", "APPCHECK_DEBUG_TOKEN", "\"\"")
+    }
   }
   testOptions {
     unitTests {
