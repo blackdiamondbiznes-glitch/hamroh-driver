@@ -70,12 +70,24 @@ import uz.hamroh.app.model.DriverDashboardSnapshot
 import uz.hamroh.app.model.ThemePreference
 import uz.hamroh.app.model.authStrings
 
-internal fun isAllowedDriverProfile(profile: ProfileDto?): Boolean {
-  if (profile == null) return false
-  val mode = profile.mode?.trim()?.lowercase()
-  val hasAdminRole = AdminRole.fromRaw(profile.adminRole).isAdmin
-  return mode == "driver" && !hasAdminRole
+internal enum class ProfileModeAccess {
+  DRIVER,
+  PASSENGER,
+  DENIED,
 }
+
+internal fun classifyProfileMode(profile: ProfileDto?): ProfileModeAccess {
+  if (profile == null) return ProfileModeAccess.DENIED
+  if (AdminRole.fromRaw(profile.adminRole).isAdmin) return ProfileModeAccess.DENIED
+  return when (profile.mode?.trim()?.lowercase()) {
+    "driver" -> ProfileModeAccess.DRIVER
+    "passenger" -> ProfileModeAccess.PASSENGER
+    else -> ProfileModeAccess.DENIED
+  }
+}
+
+internal fun isAllowedDriverProfile(profile: ProfileDto?): Boolean =
+  classifyProfileMode(profile) == ProfileModeAccess.DRIVER
 
 internal fun isAllowedDriverSignUpProfile(profile: ProfileDto?): Boolean {
   if (profile == null) return true
@@ -83,6 +95,42 @@ internal fun isAllowedDriverSignUpProfile(profile: ProfileDto?): Boolean {
   if (hasAdminRole) return false
   val mode = profile.mode?.trim()?.lowercase().orEmpty()
   return mode.isEmpty() || mode == "driver"
+}
+
+internal fun resolveDriverVerification(
+  verification: DriverVerificationDto?,
+  debt: Int,
+): Pair<DriverVerifState, String> {
+  if (verification == null) return DriverVerifState.UNVERIFIED to ""
+  return when (verification.status.trim().lowercase()) {
+    "approved" ->
+      if (debt > 0) DriverVerifState.DEBT to "" else DriverVerifState.APPROVED to ""
+    "pending" -> DriverVerifState.PENDING to ""
+    "rejected" -> DriverVerifState.REJECTED to verification.rejectionReason?.trim().orEmpty()
+    else -> DriverVerifState.UNVERIFIED to ""
+  }
+}
+
+internal fun driverActionBlockMessage(
+  verifState: DriverVerifState,
+  walletDebt: Int,
+  rejectionReason: String = "",
+): String? {
+  if (walletDebt > 0 || verifState == DriverVerifState.DEBT) {
+    return "Komissiya qarzingiz (${Format.formatSum(walletDebt)}) yopilmaguncha haydovchi amallarini bajarib bo‘lmaydi."
+  }
+  return when (verifState) {
+    DriverVerifState.APPROVED -> null
+    DriverVerifState.PENDING -> "Hujjatlaringiz tekshirilmoqda"
+    DriverVerifState.REJECTED ->
+      if (rejectionReason.isNotBlank()) {
+        "Ariza rad etilgan: $rejectionReason. Hujjatlarni qayta yuboring."
+      } else {
+        "Ariza rad etilgan. Hujjatlarni qayta yuboring."
+      }
+    DriverVerifState.UNVERIFIED ->
+      "Haydovchi hujjatlari tasdiqlanmagan. Avval hujjatlarni yuboring."
+  }
 }
 
 internal fun formatAiUserError(e: Exception, fallbackUz: String = DEFAULT_AI_ERROR_UZ): String {
@@ -174,6 +222,10 @@ data class HamrohUiState(
   val myListings: List<ListingItem> = emptyList(),
   val tripsSubTab: TripsSubTab = TripsSubTab.BOOKINGS,
   val driverVerifState: DriverVerifState = DriverVerifState.UNVERIFIED,
+  val driverRejectionReason: String = "",
+  val showPassengerUpgradeScreen: Boolean = false,
+  val isUpgradingPassengerToDriver: Boolean = false,
+  val passengerUpgradeError: String? = null,
   val wizardStep: Int = 1,
   val wizardRole: AppMode = AppMode.DRIVER,
   val wizardDraft: WizardDraft = WizardDraft(),
@@ -335,27 +387,39 @@ class HamrohViewModel(
         is RepoResult.Ok -> {
           val session = restored.data
           if (session != null) {
-            if (!isAllowedDriverProfile(session.profile)) {
-              rejectNonDriverAndSignOut(_uiState.value.language)
-            } else {
-              applySignedInSession(
-                userId = session.userId,
-                profile = session.profile,
-                wallet = session.wallet,
-                fallbackName = "",
-                fallbackPhone = "",
-              )
-              repository.getCachedDriverSnapshot(session.userId)?.let { snap ->
-                _uiState.update { s ->
-                  s.copy(
-                    passengerRequests = snap.passengerRequests.ifEmpty { s.passengerRequests },
-                    bookings = snap.bookings.ifEmpty { s.bookings },
-                    myListings = snap.myListings.ifEmpty { s.myListings },
-                  )
+            when (classifyProfileMode(session.profile)) {
+              ProfileModeAccess.DRIVER -> {
+                applySignedInSession(
+                  userId = session.userId,
+                  profile = session.profile,
+                  wallet = session.wallet,
+                  driverVerification = session.driverVerification,
+                  fallbackName = "",
+                  fallbackPhone = "",
+                )
+                repository.getCachedDriverSnapshot(session.userId)?.let { snap ->
+                  _uiState.update { s ->
+                    s.copy(
+                      passengerRequests = snap.passengerRequests.ifEmpty { s.passengerRequests },
+                      bookings = snap.bookings.ifEmpty { s.bookings },
+                      myListings = snap.myListings.ifEmpty { s.myListings },
+                    )
+                  }
                 }
+                loadLegalDocumentsAndState(userId = session.userId)
+                refreshAllData()
               }
-              loadLegalDocumentsAndState(userId = session.userId)
-              refreshAllData()
+              ProfileModeAccess.PASSENGER -> {
+                enterPassengerUpgradePrompt(
+                  userId = session.userId,
+                  profile = session.profile,
+                  fallbackName = "",
+                  fallbackPhone = "",
+                )
+              }
+              ProfileModeAccess.DENIED -> {
+                rejectNonDriverAndSignOut(_uiState.value.language)
+              }
             }
           }
         }
@@ -403,6 +467,7 @@ class HamrohViewModel(
     userId: String,
     profile: ProfileDto?,
     wallet: uz.hamroh.app.data.model.WalletDto?,
+    driverVerification: DriverVerificationDto? = null,
     fallbackName: String,
     fallbackPhone: String,
   ) {
@@ -411,23 +476,31 @@ class HamrohViewModel(
       profile?.phone?.takeIf { it.isNotBlank() }?.let { InputFormat.formatUzPhoneDisplay(it) }
         ?: fallbackPhone
     val debt = (wallet?.debtBalance ?: wallet?.commissionDebt ?: 0).coerceAtLeast(0)
-    val verifState = mapDriverVerifState(profile?.driverStatus, debt)
+    val (verifState, rejectionReason) = resolveDriverVerification(driverVerification, debt)
+    val carFromVerif =
+      driverVerification?.let {
+        listOfNotNull(it.carModel, it.carColor, it.carPlate).filter { part -> part.isNotBlank() }.joinToString(" · ")
+      }.orEmpty()
     val currentState = _uiState.value
     val lang = currentState.languagePreference ?: lastSystemLanguage
     _uiState.update {
       it.copy(
         isAuthenticated = true,
+        showPassengerUpgradeScreen = false,
+        isUpgradingPassengerToDriver = false,
+        passengerUpgradeError = null,
         currentUserId = userId,
         profileName = displayName,
         profileInitials = Format.initialsOf(displayName),
         profilePhone = phoneDisplay,
-        carInfo = profile?.carInfo.orEmpty(),
+        carInfo = profile?.carInfo?.takeIf { c -> c.isNotBlank() } ?: carFromVerif,
         averageRating = (profile?.ratingAvg ?: 5.0).coerceIn(0.0, 5.0),
         ratingCount = (profile?.ratingCount ?: 0).coerceAtLeast(0),
         walletBonusBalance = (wallet?.bonusBalance ?: 0).coerceAtLeast(0),
         walletPersonalBalance = (wallet?.personalBalance ?: 0).coerceAtLeast(0),
         walletDebt = debt,
         driverVerifState = verifState,
+        driverRejectionReason = rejectionReason,
         language = lang,
         authError = null,
         authErrorCode = null,
@@ -437,14 +510,85 @@ class HamrohViewModel(
     }
   }
 
-  private fun mapDriverVerifState(driverStatus: String?, debt: Int): DriverVerifState {
-    if (debt > 0 && driverStatus?.lowercase() == "approved") return DriverVerifState.DEBT
-    return when (driverStatus?.lowercase()) {
-      "approved" -> DriverVerifState.APPROVED
-      "pending" -> DriverVerifState.PENDING
-      "rejected" -> DriverVerifState.REJECTED
-      else -> DriverVerifState.UNVERIFIED
+  private fun enterPassengerUpgradePrompt(
+    userId: String,
+    profile: ProfileDto?,
+    fallbackName: String,
+    fallbackPhone: String,
+  ) {
+    val displayName = profile?.fullName?.takeIf { it.isNotBlank() } ?: fallbackName.ifBlank { "Foydalanuvchi" }
+    val phoneDisplay =
+      profile?.phone?.takeIf { it.isNotBlank() }?.let { InputFormat.formatUzPhoneDisplay(it) }
+        ?: fallbackPhone
+    _uiState.update {
+      it.copy(
+        isAuthenticated = false,
+        showPassengerUpgradeScreen = true,
+        isUpgradingPassengerToDriver = false,
+        passengerUpgradeError = null,
+        currentUserId = userId,
+        profileName = displayName,
+        profileInitials = Format.initialsOf(displayName),
+        profilePhone = phoneDisplay,
+        authLoading = false,
+        authPassword = "",
+        authError = null,
+        authErrorCode = null,
+      )
     }
+  }
+
+  fun confirmBecomeDriver() {
+    val s = _uiState.value
+    if (s.isUpgradingPassengerToDriver) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isUpgradingPassengerToDriver = true, passengerUpgradeError = null) }
+      when (val res = repository.upgradePassengerToDriver(s.currentUserId)) {
+        is RepoResult.Ok -> {
+          val session = res.data
+          if (!isAllowedDriverProfile(session.profile)) {
+            rejectNonDriverAndSignOut(_uiState.value.language)
+            return@launch
+          }
+          val debt = (session.wallet?.debtBalance ?: session.wallet?.commissionDebt ?: 0).coerceAtLeast(0)
+          val (verifState, _) = resolveDriverVerification(session.driverVerification, debt)
+          applySignedInSession(
+            userId = session.userId,
+            profile = session.profile,
+            wallet = session.wallet,
+            driverVerification = session.driverVerification,
+            fallbackName = s.profileName,
+            fallbackPhone = s.profilePhone,
+          )
+          _uiState.update {
+            it.copy(
+              showDriverVerifModal = verifState != DriverVerifState.APPROVED,
+            )
+          }
+          loadLegalDocumentsAndState(session.userId)
+          refreshAllData()
+          showToast(
+            if (verifState != DriverVerifState.APPROVED) {
+              "Haydovchi rejimi yoqildi. Endi hujjatlaringizni yuboring."
+            } else {
+              "Haydovchi rejimiga o‘tildi!"
+            }
+          )
+        }
+        is RepoResult.Err -> {
+          _uiState.update {
+            it.copy(
+              isUpgradingPassengerToDriver = false,
+              passengerUpgradeError = res.message,
+            )
+          }
+        }
+      }
+    }
+  }
+
+  fun declinePassengerUpgradeAndSignOut() {
+    signOutToAuth()
   }
 
   private suspend fun loadLegalDocumentsAndState(userId: String?) {
@@ -629,11 +773,16 @@ class HamrohViewModel(
     _uiState.update {
       it.copy(
         isAuthenticated = false,
+        showPassengerUpgradeScreen = false,
+        isUpgradingPassengerToDriver = false,
+        passengerUpgradeError = null,
         currentUserId = "",
         authLoading = false,
         authPassword = "",
         authErrorCode = AuthErrorCode.DRIVER_ROLE_REQUIRED,
         authError = authStrings(language).errDriverOnly,
+        driverVerifState = DriverVerifState.UNVERIFIED,
+        driverRejectionReason = "",
         showProfileSettings = false,
         showReacceptanceModal = false,
         reacceptanceDismissedForSession = false,
@@ -701,21 +850,33 @@ class HamrohViewModel(
         when (val res = repository.signIn(digits, s.authPassword)) {
           is RepoResult.Ok -> {
             val session = res.data
-            if (!isAllowedDriverProfile(session.profile)) {
-              rejectNonDriverAndSignOut(s.language)
-              return@launch
+            when (classifyProfileMode(session.profile)) {
+              ProfileModeAccess.DRIVER -> {
+                applySignedInSession(
+                  userId = session.userId,
+                  profile = session.profile,
+                  wallet = session.wallet,
+                  driverVerification = session.driverVerification,
+                  fallbackName = "",
+                  fallbackPhone = AuthHelpers.formatUzPhoneDisplay(digits),
+                )
+                _uiState.update { it.copy(authLoading = false, authPassword = "") }
+                loadLegalDocumentsAndState(session.userId)
+                refreshAllData()
+                showToast(strings.welcomeToastTemplate(_uiState.value.profileName))
+              }
+              ProfileModeAccess.PASSENGER -> {
+                enterPassengerUpgradePrompt(
+                  userId = session.userId,
+                  profile = session.profile,
+                  fallbackName = "",
+                  fallbackPhone = AuthHelpers.formatUzPhoneDisplay(digits),
+                )
+              }
+              ProfileModeAccess.DENIED -> {
+                rejectNonDriverAndSignOut(s.language)
+              }
             }
-            applySignedInSession(
-              userId = session.userId,
-              profile = session.profile,
-              wallet = session.wallet,
-              fallbackName = "",
-              fallbackPhone = AuthHelpers.formatUzPhoneDisplay(digits),
-            )
-            _uiState.update { it.copy(authLoading = false, authPassword = "") }
-            loadLegalDocumentsAndState(session.userId)
-            refreshAllData()
-            showToast(strings.welcomeToastTemplate(_uiState.value.profileName))
           }
           is RepoResult.Err -> {
             val code = res.authErrorCode ?: AuthErrorCode.INVALID_CREDENTIALS
@@ -769,6 +930,7 @@ class HamrohViewModel(
               userId = session.userId,
               profile = session.profile,
               wallet = session.wallet,
+              driverVerification = session.driverVerification,
               fallbackName = displayName,
               fallbackPhone = AuthHelpers.formatUzPhoneDisplay(digits),
             )
@@ -807,7 +969,13 @@ class HamrohViewModel(
       _uiState.update {
         it.copy(
           isAuthenticated = false,
+          showPassengerUpgradeScreen = false,
+          isUpgradingPassengerToDriver = false,
+          passengerUpgradeError = null,
           currentUserId = "",
+          driverVerifState = DriverVerifState.UNVERIFIED,
+          driverRejectionReason = "",
+          showDriverVerifModal = false,
           showProfileSettings = false,
           showReacceptanceModal = false,
           reacceptanceDismissedForSession = false,
@@ -877,6 +1045,7 @@ class HamrohViewModel(
       }
     val profileDef = async { if (uid.isNotBlank()) repository.fetchMyProfile(uid) else null }
     val walletDef = async { if (uid.isNotBlank()) repository.fetchWallet(uid) else null }
+    val verifDef = async { if (uid.isNotBlank()) repository.fetchMyDriverVerification(uid) else null }
 
     geoJob.await()
     val requestDtos = requestsDef.await()
@@ -961,22 +1130,42 @@ class HamrohViewModel(
 
     if (uid.isNotBlank()) {
       val profile = profileDef.await()
-      if (profile != null && !isAllowedDriverProfile(profile)) {
-        rejectNonDriverAndSignOut(_uiState.value.language)
-        return@coroutineScope
+      if (profile != null) {
+        when (classifyProfileMode(profile)) {
+          ProfileModeAccess.PASSENGER -> {
+            enterPassengerUpgradePrompt(
+              userId = uid,
+              profile = profile,
+              fallbackName = _uiState.value.profileName,
+              fallbackPhone = _uiState.value.profilePhone,
+            )
+            return@coroutineScope
+          }
+          ProfileModeAccess.DENIED -> {
+            rejectNonDriverAndSignOut(_uiState.value.language)
+            return@coroutineScope
+          }
+          ProfileModeAccess.DRIVER -> Unit
+        }
       }
       val wallet = walletDef.await()
+      val verifDto = verifDef.await()
       val debt = (wallet?.debtBalance ?: wallet?.commissionDebt ?: 0).coerceAtLeast(0)
-      val verif = mapDriverVerifState(profile?.driverStatus, debt)
+      val (verifState, rejectionReason) = resolveDriverVerification(verifDto, debt)
+      val carFromVerif =
+        verifDto?.let {
+          listOfNotNull(it.carModel, it.carColor, it.carPlate).filter { part -> part.isNotBlank() }.joinToString(" · ")
+        }.orEmpty()
       _uiState.update { s ->
         s.copy(
           walletBonusBalance = (wallet?.bonusBalance ?: s.walletBonusBalance).coerceAtLeast(0),
           walletPersonalBalance = (wallet?.personalBalance ?: s.walletPersonalBalance).coerceAtLeast(0),
           walletDebt = debt,
-          carInfo = profile?.carInfo ?: s.carInfo,
+          carInfo = profile?.carInfo?.takeIf { c -> c.isNotBlank() } ?: carFromVerif.ifBlank { s.carInfo },
           averageRating = (profile?.ratingAvg ?: s.averageRating).coerceIn(0.0, 5.0),
           ratingCount = (profile?.ratingCount ?: s.ratingCount).coerceAtLeast(0),
-          driverVerifState = verif,
+          driverVerifState = verifState,
+          driverRejectionReason = rejectionReason,
         )
       }
     }
@@ -1407,6 +1596,7 @@ class HamrohViewModel(
             it.copy(
               showDriverVerifModal = false,
               driverVerifState = DriverVerifState.PENDING,
+              driverRejectionReason = "",
             )
           }
           showToast("Hujjatlar tekshiruvga yuborildi!")
@@ -1416,7 +1606,20 @@ class HamrohViewModel(
     }
   }
 
+  private fun requireApprovedDriverAction(openVerifIfMissingOrRejected: Boolean = true): Boolean {
+    val s = _uiState.value
+    val blockMsg = driverActionBlockMessage(s.driverVerifState, s.walletDebt, s.driverRejectionReason) ?: return true
+    showToast(blockMsg)
+    if (openVerifIfMissingOrRejected &&
+      (s.driverVerifState == DriverVerifState.UNVERIFIED || s.driverVerifState == DriverVerifState.REJECTED)
+    ) {
+      _uiState.update { it.copy(showDriverVerifModal = true) }
+    }
+    return false
+  }
+
   fun sendDriverOffer(reqId: String) {
+    if (!requireApprovedDriverAction()) return
     val activeDriverTripId =
       _uiState.value.myListings.firstOrNull { it.role == "Haydovchi" && it.rawStatus == "active" }?.linkedTripId
     viewModelScope.launch {
@@ -1470,6 +1673,7 @@ class HamrohViewModel(
   }
 
   fun respondToBooking(bookingId: String, accept: Boolean) {
+    if (accept && !requireApprovedDriverAction()) return
     viewModelScope.launch {
       when (val res = repository.respondToBooking(bookingId, accept)) {
         is RepoResult.Ok -> {
@@ -1581,6 +1785,7 @@ class HamrohViewModel(
   }
 
   fun openCodeEntryModal(bookingId: String, isComplete: Boolean = false) {
+    if (!requireApprovedDriverAction()) return
     _uiState.update {
       it.copy(
         codeEntryBookingId = bookingId,
@@ -1601,6 +1806,7 @@ class HamrohViewModel(
   }
 
   fun submitDriverCode() {
+    if (!requireApprovedDriverAction(openVerifIfMissingOrRejected = false)) return
     val s = _uiState.value
     val targetId = s.codeEntryBookingId ?: return
     val code = s.codeInput.trim()
@@ -1765,16 +1971,9 @@ class HamrohViewModel(
       _uiState.update { it.copy(wizardError = validationErr) }
       return
     }
-    if (s.walletDebt > 0 || s.driverVerifState == DriverVerifState.DEBT) {
-      _uiState.update {
-        it.copy(wizardError = "Komissiya qarzingiz (${Format.formatSum(s.walletDebt)}) yopilmaguncha haydovchi e’loni joylab bo‘lmaydi.")
-      }
-      return
-    }
-    if (s.driverVerifState != DriverVerifState.APPROVED) {
-      _uiState.update {
-        it.copy(wizardError = "Haydovchi sifatida e’lon joylash uchun avval haydovchi hujjatlarini tasdiqlang.")
-      }
+    val blockMsg = driverActionBlockMessage(s.driverVerifState, s.walletDebt, s.driverRejectionReason)
+    if (blockMsg != null) {
+      _uiState.update { it.copy(wizardError = blockMsg) }
       return
     }
     val answers = ListingFlow.wizardDraftToListingAnswers(s.wizardDraft, AppMode.DRIVER)
@@ -1863,6 +2062,7 @@ class HamrohViewModel(
   }
 
   fun sendOfferMsg(customPrice: Int? = null) {
+    if (!requireApprovedDriverAction()) return
     val s = _uiState.value
     val thread = s.threads.firstOrNull { it.id == s.activeThreadId } ?: return
     val inputDigits = s.chatInput.filter { it.isDigit() }.toIntOrNull()
@@ -1882,6 +2082,7 @@ class HamrohViewModel(
   }
 
   fun respondToProposal(messageId: String, accept: Boolean) {
+    if (accept && !requireApprovedDriverAction()) return
     val threadId = _uiState.value.activeThreadId
     viewModelScope.launch {
       when (val res = repository.respondToProposal(messageId, accept)) {
@@ -1914,6 +2115,7 @@ class HamrohViewModel(
   }
 
   fun confirmTripTerms() {
+    if (!requireApprovedDriverAction()) return
     val threadId = _uiState.value.activeThreadId
     if (threadId.isBlank()) return
     viewModelScope.launch {

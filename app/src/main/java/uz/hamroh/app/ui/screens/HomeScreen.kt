@@ -258,7 +258,11 @@ private fun DriverHomeContent(
               DriverVerifState.PENDING ->
                 "Moderatorlar hujjatlaringizni ko‘rib chiqmoqda. Tasdiqlangach barcha imkoniyatlar ochiladi."
               DriverVerifState.REJECTED ->
-                "Avvalgi hujjatlarda noaniqlik aniqlandi. Iltimos, ma’lumotlarni qayta yuboring."
+                if (state.driverRejectionReason.isNotBlank()) {
+                  "Sabab: ${state.driverRejectionReason}. Iltimos, hujjatlarni qayta yuboring."
+                } else {
+                  "Avvalgi hujjatlarda noaniqlik aniqlandi. Iltimos, ma’lumotlarni qayta yuboring."
+                }
               DriverVerifState.APPROVED, DriverVerifState.DEBT -> ""
             },
           style = MaterialTheme.typography.bodySmall,

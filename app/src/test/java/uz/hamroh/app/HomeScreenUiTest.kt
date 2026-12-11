@@ -1,6 +1,7 @@
 package uz.hamroh.app
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -67,6 +68,7 @@ import uz.hamroh.app.model.UserTab
 import uz.hamroh.app.model.WizardDraft
 import uz.hamroh.app.ui.components.HamrohBottomNav
 import uz.hamroh.app.ui.screens.HomeScreen
+import uz.hamroh.app.ui.screens.PassengerToDriverScreen
 import uz.hamroh.app.ui.screens.ProfileScreen
 import uz.hamroh.app.ui.screens.ProfileSettingsScreen
 import uz.hamroh.app.ui.screens.SplashLoadingScreen
@@ -390,6 +392,50 @@ class HomeScreenUiTest {
     assertTrue(titleBounds.right <= 320.dp)
     assertTrue(trackBounds.right <= 320.dp)
   }
+
+  @Test
+  fun passengerToDriverScreen_rendersUzbekPromptAndActionsCleanlyAt320dp() = runTest {
+    val ds = UiTestDataSource(mode = "passenger", driverStatus = null)
+    val vm = HamrohViewModel(ds, aiService = UiTestAiService())
+    advanceUntilIdle()
+    vm.switchAuthMode(AuthMode.LOGIN)
+    vm.updateAuthPhone("901112233")
+    vm.updateAuthPassword("secret123")
+    vm.submitAuth()
+    advanceUntilIdle()
+
+    composeRule.setContent {
+      val uiState by vm.uiState.collectAsState()
+      HamrohTheme(darkTheme = false) {
+        Box(modifier = Modifier.size(width = 320.dp, height = 640.dp)) {
+          PassengerToDriverScreen(state = uiState, viewModel = vm)
+        }
+      }
+    }
+
+    composeRule.onNodeWithTag("passenger_upgrade_card").assertIsDisplayed()
+    composeRule.onNodeWithText("Siz hozir yo'lovchi sifatida ro'yxatdan o'tgansiz. Haydovchi bo'lishni xohlaysizmi?")
+      .performScrollTo()
+      .assertIsDisplayed()
+    composeRule.onNodeWithTag("passenger_upgrade_note").performScrollTo().assertIsDisplayed()
+    val becomeBtn =
+      composeRule.onNodeWithTag("become_driver_button").performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
+    val signOutBtn =
+      composeRule
+        .onNodeWithTag("passenger_upgrade_sign_out_button")
+        .performScrollTo()
+        .assertIsDisplayed()
+        .getUnclippedBoundsInRoot()
+    assertTrue(becomeBtn.right <= 320.dp + 1.dp)
+    assertTrue(signOutBtn.right <= 320.dp + 1.dp)
+
+    composeRule.onNodeWithTag("become_driver_button").performClick()
+    advanceUntilIdle()
+    composeRule.waitForIdle()
+    assertEquals("driver", ds.mode)
+    assertTrue(vm.uiState.value.isAuthenticated)
+    assertTrue(vm.uiState.value.showDriverVerifModal)
+  }
 }
 
 private class UiTestAiService : DriverAiDataSource {
@@ -422,6 +468,7 @@ private class UiTestDataSource(
     ),
   var driverStatus: String? = "approved",
   var bonusBalance: Int = 25000,
+  var mode: String? = "driver",
 ) : HamrohDataSource {
   override fun isServerConfigured(): Boolean = true
   override fun observeOnline(): Flow<Boolean> = flowOf(true)
@@ -435,14 +482,27 @@ private class UiTestDataSource(
       AuthSessionResult(
         userId = "u_1",
         accessToken = "tok",
-        profile = ProfileDto(id = "u_1", fullName = "Haydovchi", phone = "+998$phoneDigits9", mode = "driver", driverStatus = driverStatus, carInfo = "Cobalt"),
+        profile = ProfileDto(id = "u_1", fullName = "Haydovchi", phone = "+998$phoneDigits9", mode = mode, driverStatus = driverStatus, carInfo = "Cobalt"),
         wallet = WalletDto(userId = "u_1", bonusBalance = bonusBalance, debtBalance = 0),
+        driverVerification = fetchMyDriverVerification("u_1"),
       )
     )
+  override suspend fun upgradePassengerToDriver(userId: String): RepoResult<AuthSessionResult> {
+    mode = "driver"
+    return RepoResult.Ok(
+      AuthSessionResult(
+        userId = userId,
+        accessToken = "tok",
+        profile = ProfileDto(id = userId, fullName = "Haydovchi", phone = "+998901112233", mode = "driver", driverStatus = driverStatus, carInfo = "Cobalt"),
+        wallet = WalletDto(userId = userId, bonusBalance = bonusBalance, debtBalance = 0),
+        driverVerification = fetchMyDriverVerification(userId),
+      )
+    )
+  }
   override suspend fun restoreSession(): RepoResult<AuthSessionResult?> = RepoResult.Ok(null)
   override suspend fun signOut() = Unit
   override suspend fun fetchMyProfile(userId: String): ProfileDto =
-    ProfileDto(id = userId, fullName = "Haydovchi", phone = "+998901112233", mode = "driver", driverStatus = driverStatus, carInfo = "Cobalt")
+    ProfileDto(id = userId, fullName = "Haydovchi", phone = "+998901112233", mode = mode, driverStatus = driverStatus, carInfo = "Cobalt")
   override suspend fun fetchWallet(userId: String): WalletDto = WalletDto(userId = userId, bonusBalance = bonusBalance, debtBalance = 0)
   override suspend fun fetchGeoDistricts(): List<GeoDistrictDto> =
     listOf(
@@ -481,7 +541,8 @@ private class UiTestDataSource(
   override suspend fun sendPriceProposal(bookingId: String, senderId: String, proposedPrice: Int, body: String): RepoResult<MessageDto> = RepoResult.Err("unused")
   override suspend fun respondToProposal(messageId: String, accept: Boolean): RepoResult<Unit> = RepoResult.Ok(Unit)
   override fun observeBookingMessages(bookingId: String): Flow<MessageDto> = flowOf()
-  override suspend fun fetchMyDriverVerification(userId: String): DriverVerificationDto? = null
+  override suspend fun fetchMyDriverVerification(userId: String): DriverVerificationDto? =
+    driverStatus?.let { DriverVerificationDto(id = "dv_1", driverId = userId, status = it) }
   override suspend fun submitDriverVerification(userId: String, fullName: String, phone: String, carModel: String, carColor: String, carPlate: String, licenseNumber: String, docType: String, pinfl: String, drivingLicense: String, registrationCert: String, vin: String): RepoResult<DriverVerificationDto> = RepoResult.Err("unused")
   override suspend fun fetchNotifications(userId: String): List<RemoteNotificationItem> = emptyList()
   override suspend fun markNotificationRead(notifId: String) = Unit

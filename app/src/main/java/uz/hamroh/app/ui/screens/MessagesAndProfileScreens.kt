@@ -272,6 +272,8 @@ private fun ChatDetailPane(
 ) {
   val context = LocalContext.current
   val tokens = HamrohThemeTokens.colors
+  val hasDebt = state.walletDebt > 0 || state.driverVerifState == DriverVerifState.DEBT
+  val canOperateAsDriver = state.driverVerifState == DriverVerifState.APPROVED && !hasDebt
   val bothConfirmed = thread.myConfirmed && thread.otherConfirmed
   val subtitleParts = thread.subtitle.split(" → ")
   val subtitleDisplay =
@@ -378,11 +380,62 @@ private fun ChatDetailPane(
           if (!thread.myConfirmed) {
             Button(
               onClick = viewModel::confirmTripTerms,
+              enabled = canOperateAsDriver,
               shape = RoundedCornerShape(10.dp),
               contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
               modifier = Modifier.testTag("confirm_terms_button"),
             ) {
               Text("Tasdiqlash", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            }
+          }
+        }
+      }
+
+      if (!canOperateAsDriver) {
+        Surface(
+          color =
+            when {
+              hasDebt || state.driverVerifState == DriverVerifState.REJECTED -> MaterialTheme.colorScheme.errorContainer
+              state.driverVerifState == DriverVerifState.PENDING -> tokens.warningContainer
+              else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            },
+          modifier = Modifier.fillMaxWidth().testTag("chat_driver_gate_banner"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              text =
+                when {
+                  hasDebt -> "Komissiya qarzi yopilmaguncha kelishuv va narx takliflari cheklangan."
+                  state.driverVerifState == DriverVerifState.PENDING -> "Hujjatlaringiz tekshirilmoqda"
+                  state.driverVerifState == DriverVerifState.REJECTED ->
+                    if (state.driverRejectionReason.isNotBlank()) {
+                      "Ariza rad etilgan: ${state.driverRejectionReason}"
+                    } else {
+                      "Ariza rad etilgan. Hujjatlarni qayta yuboring."
+                    }
+                  else -> "Haydovchi hujjatlari tasdiqlanmagan."
+                },
+              style = MaterialTheme.typography.bodySmall,
+              fontWeight = FontWeight.Medium,
+              modifier = Modifier.weight(1f),
+            )
+            if (!hasDebt && state.driverVerifState != DriverVerifState.PENDING) {
+              TextButton(
+                onClick = viewModel::openDriverVerifModal,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier.testTag("chat_open_verif_button"),
+              ) {
+                Text(
+                  text =
+                    if (state.driverVerifState == DriverVerifState.REJECTED) "Qayta yuborish"
+                    else "Hujjat yuborish",
+                  fontWeight = FontWeight.Bold,
+                )
+              }
             }
           }
         }
@@ -468,6 +521,7 @@ private fun ChatDetailPane(
                   Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                       onClick = { viewModel.respondToProposal(msg.id, true) },
+                      enabled = canOperateAsDriver,
                       shape = RoundedCornerShape(8.dp),
                       contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                       modifier = Modifier.testTag("accept_proposal_${msg.id}"),
@@ -621,6 +675,7 @@ private fun ChatDetailPane(
         )
         OutlinedButton(
           onClick = { viewModel.sendOfferMsg() },
+          enabled = canOperateAsDriver,
           shape = RoundedCornerShape(100.dp),
           contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
           modifier = Modifier.testTag("send_proposal_button"),
@@ -784,9 +839,20 @@ fun ProfileScreen(
         )
         if (state.driverVerifState == DriverVerifState.PENDING) {
           Text(
-            text = "Hujjatlaringiz moderatorlar tomonidan ko‘rib chiqilmoqda.",
+            text = "Hujjatlaringiz tekshirilmoqda.",
             style = MaterialTheme.typography.bodySmall,
             color = tokens.warning,
+          )
+        } else if (state.driverVerifState == DriverVerifState.REJECTED) {
+          Text(
+            text =
+              if (state.driverRejectionReason.isNotBlank()) {
+                "Rad etish sababi: ${state.driverRejectionReason}"
+              } else {
+                "Hujjatlarda noaniqlik aniqlandi. Iltimos, qayta yuboring."
+              },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
           )
         } else if (state.driverVerifState == DriverVerifState.DEBT) {
           Text(

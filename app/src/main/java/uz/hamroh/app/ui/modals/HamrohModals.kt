@@ -189,6 +189,7 @@ fun HamrohModalsHost(
   if (state.showDriverVerifModal) {
     DriverVerificationModal(
       initialCar = state.carInfo,
+      rejectionReason = state.driverRejectionReason,
       onSubmit = { model, color, plate, license ->
         viewModel.submitDriverVerification(model, color, plate, license)
       },
@@ -918,6 +919,7 @@ private fun BookingCodeModal(
 @Composable
 private fun DriverVerificationModal(
   initialCar: String,
+  rejectionReason: String = "",
   onSubmit: (model: String, color: String, plate: String, license: String) -> Unit,
   onDismiss: () -> Unit,
 ) {
@@ -938,6 +940,20 @@ private fun DriverVerificationModal(
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
         Text("Haydovchi hujjatlari", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+        if (rejectionReason.isNotBlank()) {
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.errorContainer,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text(
+              text = "Avvalgi ariza rad etilgan: $rejectionReason",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onErrorContainer,
+              modifier = Modifier.padding(10.dp),
+            )
+          }
+        }
         OutlinedTextField(
           value = carModel,
           onValueChange = { carModel = it; formError = null },

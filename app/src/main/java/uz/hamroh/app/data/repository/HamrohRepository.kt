@@ -78,6 +78,7 @@ data class AuthSessionResult(
   val accessToken: String,
   val profile: ProfileDto?,
   val wallet: WalletDto?,
+  val driverVerification: DriverVerificationDto? = null,
 )
 
 interface HamrohDataSource {
@@ -129,6 +130,8 @@ interface HamrohDataSource {
   ): RepoResult<AuthSessionResult>
 
   suspend fun restoreSession(): RepoResult<AuthSessionResult?>
+
+  suspend fun upgradePassengerToDriver(userId: String): RepoResult<AuthSessionResult>
 
   suspend fun signOut()
 
@@ -415,6 +418,7 @@ class HamrohRepository(
                 accessToken = lt,
                 profile = ensuredProfile,
                 wallet = fetchWallet(lUid),
+                driverVerification = fetchMyDriverVerification(lUid),
               )
             )
           }
@@ -431,6 +435,7 @@ class HamrohRepository(
           accessToken = token,
           profile = ensuredProfile,
           wallet = fetchWallet(uid),
+          driverVerification = fetchMyDriverVerification(uid),
         )
       )
     } catch (e: SupabaseHttpException) {
@@ -490,6 +495,7 @@ class HamrohRepository(
           accessToken = token,
           profile = fetchMyProfile(uid),
           wallet = fetchWallet(uid),
+          driverVerification = fetchMyDriverVerification(uid),
         )
       )
     } catch (e: SupabaseHttpException) {
@@ -512,7 +518,8 @@ class HamrohRepository(
     return try {
       val profile = fetchMyProfile(stored.userId)
       val wallet = fetchWallet(stored.userId)
-      RepoResult.Ok(AuthSessionResult(stored.userId, token, profile, wallet))
+      val verification = fetchMyDriverVerification(stored.userId)
+      RepoResult.Ok(AuthSessionResult(stored.userId, token, profile, wallet, verification))
     } catch (e: SupabaseHttpException) {
       if (e.statusCode == 401 || e.statusCode == 403) {
         sessionStore.clearSession()
@@ -523,6 +530,45 @@ class HamrohRepository(
       }
     } catch (e: Throwable) {
       RepoResult.Err(e.message ?: "Tarmoq xatoligi", AuthErrorCode.NETWORK_ERROR)
+    }
+  }
+
+  override suspend fun upgradePassengerToDriver(userId: String): RepoResult<AuthSessionResult> {
+    if (!isServerConfigured()) {
+      return RepoResult.Err("Server sozlanmagan", AuthErrorCode.NETWORK_ERROR)
+    }
+    val token = ensureValidAccessToken()
+      ?: return RepoResult.Err("Sessiya muddati tugagan. Qaytadan kiring.")
+    val effectiveUserId = userId.ifBlank { currentSession?.userId.orEmpty() }
+    if (effectiveUserId.isBlank()) {
+      return RepoResult.Err("Foydalanuvchi aniqlanmadi")
+    }
+    return try {
+      val raw =
+        api.restPatch(
+          table = "profiles",
+          query = listOf("id" to "eq.$effectiveUserId"),
+          body = buildJsonObject { put("mode", "driver") },
+          accessToken = token,
+          preferReturn = true,
+        )
+      val patchedProfile =
+        runCatching { json.decodeFromString<List<ProfileDto>>(raw).firstOrNull() }.getOrNull()
+          ?: fetchMyProfile(effectiveUserId)
+      if (patchedProfile == null || patchedProfile.mode?.trim()?.lowercase() != "driver") {
+        return RepoResult.Err("Profil rejimini haydovchiga o‘zgartirib bo‘lmadi")
+      }
+      RepoResult.Ok(
+        AuthSessionResult(
+          userId = effectiveUserId,
+          accessToken = token,
+          profile = patchedProfile,
+          wallet = fetchWallet(effectiveUserId),
+          driverVerification = fetchMyDriverVerification(effectiveUserId),
+        )
+      )
+    } catch (e: Throwable) {
+      RepoResult.Err(e.message ?: "Profil yangilanmadi")
     }
   }
 

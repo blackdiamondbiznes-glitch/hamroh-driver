@@ -39,6 +39,7 @@ import uz.hamroh.app.ui.modals.HamrohModalsHost
 import uz.hamroh.app.ui.screens.AuthScreen
 import uz.hamroh.app.ui.screens.HomeScreen
 import uz.hamroh.app.ui.screens.MessagesScreen
+import uz.hamroh.app.ui.screens.PassengerToDriverScreen
 import uz.hamroh.app.ui.screens.ProfileScreen
 import uz.hamroh.app.ui.screens.ProfileSettingsScreen
 import uz.hamroh.app.ui.screens.SplashLoadingScreen
@@ -50,6 +51,7 @@ import uz.hamroh.app.viewmodel.HamrohViewModel
 private enum class AppRootStage {
   NOT_CONFIGURED,
   SPLASH_LOADING,
+  PASSENGER_UPGRADE,
   AUTH,
   MAIN,
 }
@@ -67,7 +69,8 @@ fun HamrohApp(
     val rootStage =
       when {
         !state.isServerConfigured -> AppRootStage.NOT_CONFIGURED
-        state.isInitialLoading && !state.isAuthenticated -> AppRootStage.SPLASH_LOADING
+        state.isInitialLoading && !state.isAuthenticated && !state.showPassengerUpgradeScreen -> AppRootStage.SPLASH_LOADING
+        state.showPassengerUpgradeScreen -> AppRootStage.PASSENGER_UPGRADE
         !state.isAuthenticated -> AppRootStage.AUTH
         else -> AppRootStage.MAIN
       }
@@ -84,6 +87,19 @@ fun HamrohApp(
             language = state.language,
             isDark = state.isDark,
           )
+        AppRootStage.PASSENGER_UPGRADE -> {
+          BackHandler { viewModel.declinePassengerUpgradeAndSignOut() }
+          Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets.safeDrawing,
+          ) { innerPadding ->
+            PassengerToDriverScreen(
+              state = state,
+              viewModel = viewModel,
+              modifier = Modifier.fillMaxSize().padding(innerPadding),
+            )
+          }
+        }
         AppRootStage.AUTH -> {
           Scaffold(
             containerColor = MaterialTheme.colorScheme.background,

@@ -440,6 +440,77 @@ class HamrohUnitTests {
         ProfileDto(id = "s4", fullName = "Adm", phone = "+998901112239", mode = null, adminRole = "super_admin")
       )
     )
+
+    // Passenger mode is classified separately from denied admin/unknown modes
+    assertEquals(
+      uz.hamroh.app.viewmodel.ProfileModeAccess.PASSENGER,
+      uz.hamroh.app.viewmodel.classifyProfileMode(
+        ProfileDto(id = "p2", fullName = "Pas", phone = "+998901112235", mode = "passenger", adminRole = null)
+      ),
+    )
+    assertEquals(
+      uz.hamroh.app.viewmodel.ProfileModeAccess.DENIED,
+      uz.hamroh.app.viewmodel.classifyProfileMode(
+        ProfileDto(id = "a3", fullName = "Adm", phone = "+998901112236", mode = "passenger", adminRole = "moderator")
+      ),
+    )
+  }
+
+  @Test
+  fun driverVerificationResolution_gatesOnVerificationTableAndSurfacesMessages() {
+    val missing = uz.hamroh.app.viewmodel.resolveDriverVerification(null, debt = 0)
+    assertEquals(uz.hamroh.app.model.DriverVerifState.UNVERIFIED, missing.first)
+    assertTrue(
+      uz.hamroh.app.viewmodel.driverActionBlockMessage(missing.first, 0, missing.second)
+        ?.contains("tasdiqlanmagan") == true
+    )
+
+    val pending =
+      uz.hamroh.app.viewmodel.resolveDriverVerification(
+        uz.hamroh.app.data.model.DriverVerificationDto(id = "dv1", driverId = "u1", status = "pending"),
+        debt = 0,
+      )
+    assertEquals(uz.hamroh.app.model.DriverVerifState.PENDING, pending.first)
+    assertEquals(
+      "Hujjatlaringiz tekshirilmoqda",
+      uz.hamroh.app.viewmodel.driverActionBlockMessage(pending.first, 0, pending.second),
+    )
+
+    val rejected =
+      uz.hamroh.app.viewmodel.resolveDriverVerification(
+        uz.hamroh.app.data.model.DriverVerificationDto(
+          id = "dv2",
+          driverId = "u1",
+          status = "rejected",
+          rejectionReason = "Guvohnoma surati xira",
+        ),
+        debt = 0,
+      )
+    assertEquals(uz.hamroh.app.model.DriverVerifState.REJECTED, rejected.first)
+    assertEquals("Guvohnoma surati xira", rejected.second)
+    assertTrue(
+      uz.hamroh.app.viewmodel.driverActionBlockMessage(rejected.first, 0, rejected.second)
+        ?.contains("Guvohnoma surati xira") == true
+    )
+
+    val approved =
+      uz.hamroh.app.viewmodel.resolveDriverVerification(
+        uz.hamroh.app.data.model.DriverVerificationDto(id = "dv3", driverId = "u1", status = "approved"),
+        debt = 0,
+      )
+    assertEquals(uz.hamroh.app.model.DriverVerifState.APPROVED, approved.first)
+    assertNull(uz.hamroh.app.viewmodel.driverActionBlockMessage(approved.first, 0, approved.second))
+
+    val approvedWithDebt =
+      uz.hamroh.app.viewmodel.resolveDriverVerification(
+        uz.hamroh.app.data.model.DriverVerificationDto(id = "dv4", driverId = "u1", status = "approved"),
+        debt = 15000,
+      )
+    assertEquals(uz.hamroh.app.model.DriverVerifState.DEBT, approvedWithDebt.first)
+    assertTrue(
+      uz.hamroh.app.viewmodel.driverActionBlockMessage(approvedWithDebt.first, 15000, approvedWithDebt.second)
+        ?.contains("Komissiya qarzi") == true
+    )
   }
 
   @Test

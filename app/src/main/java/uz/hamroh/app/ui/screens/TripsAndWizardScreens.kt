@@ -153,6 +153,95 @@ fun TripsScreen(
       }
     }
 
+    val tokens = HamrohThemeTokens.colors
+    val hasDebt = state.walletDebt > 0 || state.driverVerifState == DriverVerifState.DEBT
+    val canOperateAsDriver = state.driverVerifState == DriverVerifState.APPROVED && !hasDebt
+
+    if (!canOperateAsDriver) {
+      val gateBg =
+        when {
+          hasDebt || state.driverVerifState == DriverVerifState.REJECTED -> MaterialTheme.colorScheme.errorContainer
+          state.driverVerifState == DriverVerifState.PENDING -> tokens.warningContainer
+          else -> tokens.cardSurface
+        }
+      val gateFg =
+        when {
+          hasDebt || state.driverVerifState == DriverVerifState.REJECTED -> MaterialTheme.colorScheme.onErrorContainer
+          state.driverVerifState == DriverVerifState.PENDING -> tokens.onWarningContainer
+          else -> MaterialTheme.colorScheme.onSurface
+        }
+      Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = gateBg,
+        border =
+          BorderStroke(
+            1.dp,
+            when {
+              hasDebt || state.driverVerifState == DriverVerifState.REJECTED ->
+                MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+              state.driverVerifState == DriverVerifState.PENDING ->
+                tokens.warning.copy(alpha = 0.5f)
+              else -> MaterialTheme.colorScheme.primary
+            },
+          ),
+        modifier = Modifier.fillMaxWidth().testTag("trips_driver_gate_card"),
+      ) {
+        Column(
+          modifier = Modifier.padding(14.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Text(
+            text =
+              when {
+                hasDebt -> "Komissiya qarzi: ${formatSum(state.walletDebt.coerceAtLeast(0))}"
+                state.driverVerifState == DriverVerifState.PENDING -> "Hujjatlaringiz tekshirilmoqda"
+                state.driverVerifState == DriverVerifState.REJECTED -> "Ariza rad etilgan · Qayta yuborish kerak"
+                else -> "Haydovchi tasdiqlovi talab etiladi"
+              },
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = gateFg,
+          )
+          Text(
+            text =
+              when {
+                hasDebt -> "Qarz yopilmaguncha bandlov qabul qilish va safar boshlash cheklangan."
+                state.driverVerifState == DriverVerifState.PENDING ->
+                  "Moderatorlar hujjatlaringizni ko‘rib chiqmoqda. Tasdiqlangach barcha haydovchi amallari ochiladi."
+                state.driverVerifState == DriverVerifState.REJECTED ->
+                  if (state.driverRejectionReason.isNotBlank()) {
+                    "Sabab: ${state.driverRejectionReason}. Hujjatlarni qayta yuboring."
+                  } else {
+                    "Avvalgi hujjatlarda noaniqlik aniqlandi. Hujjatlarni qayta yuboring."
+                  }
+                else -> "Bandlovlarni qabul qilish va safar boshlash uchun avval haydovchi hujjatlarini yuboring."
+              },
+            style = MaterialTheme.typography.bodySmall,
+            color =
+              if (state.driverVerifState == DriverVerifState.UNVERIFIED && !hasDebt) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+              } else {
+                gateFg
+              },
+          )
+          if (!hasDebt && state.driverVerifState != DriverVerifState.PENDING) {
+            Button(
+              onClick = viewModel::openDriverVerifModal,
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier.testTag("trips_open_verif_button"),
+            ) {
+              Text(
+                text =
+                  if (state.driverVerifState == DriverVerifState.REJECTED) "Hujjatlarni qayta yuborish"
+                  else "Hujjatlarni yuborish",
+                fontWeight = FontWeight.Bold,
+              )
+            }
+          }
+        }
+      }
+    }
+
     if (state.tripsSubTab == TripsSubTab.BOOKINGS) {
       val latestCompleted = state.bookings.firstOrNull { it.rawStatus == "completed" }
       if (latestCompleted != null) {
@@ -190,6 +279,7 @@ fun TripsScreen(
         state.bookings.forEach { b ->
           BookingCard(
             booking = b,
+            canOperateAsDriver = canOperateAsDriver,
             onAccept = { viewModel.respondToBooking(b.id, true) },
             onReject = { viewModel.respondToBooking(b.id, false) },
             onEnterCodeStart = { viewModel.openCodeEntryModal(b.id, isComplete = false) },
@@ -335,6 +425,7 @@ private fun CompletedTripReviewCard(
 @Composable
 private fun BookingCard(
   booking: BookingItem,
+  canOperateAsDriver: Boolean = true,
   onAccept: () -> Unit,
   onReject: () -> Unit,
   onEnterCodeStart: () -> Unit,
@@ -459,6 +550,7 @@ private fun BookingCard(
         if (booking.isIncomingDraft && booking.rawStatus == "draft") {
           Button(
             onClick = onAccept,
+            enabled = canOperateAsDriver,
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.testTag("accept_booking_${booking.id}"),
           ) {
@@ -475,6 +567,7 @@ private fun BookingCard(
           if (booking.rawStatus == "confirmed") {
             Button(
               onClick = onEnterCodeStart,
+              enabled = canOperateAsDriver,
               shape = RoundedCornerShape(10.dp),
               modifier = Modifier.testTag("enter_code_${booking.id}"),
             ) {
@@ -503,6 +596,7 @@ private fun BookingCard(
         } else if (booking.rawStatus == "in_progress") {
           Button(
             onClick = onEnterCodeComplete,
+            enabled = canOperateAsDriver,
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.testTag("complete_booking_${booking.id}"),
           ) {
@@ -790,7 +884,11 @@ fun WizardScreen(
                 state.driverVerifState == DriverVerifState.PENDING ->
                   "Moderatorlar hujjatlaringizni ko‘rib chiqmoqda. Tasdiqlangach safar e’lon qilishingiz mumkin."
                 state.driverVerifState == DriverVerifState.REJECTED ->
-                  "Avvalgi hujjatlarda noaniqlik aniqlandi. Iltimos, ma’lumotlarni qayta yuboring."
+                  if (state.driverRejectionReason.isNotBlank()) {
+                    "Sabab: ${state.driverRejectionReason}. Ma’lumotlarni qayta yuboring."
+                  } else {
+                    "Avvalgi hujjatlarda noaniqlik aniqlandi. Iltimos, ma’lumotlarni qayta yuboring."
+                  }
                 else -> "Haydovchi sifatida safar e’lon qilish uchun avval hujjatlarni tasdiqlang."
               },
             style = MaterialTheme.typography.bodySmall,

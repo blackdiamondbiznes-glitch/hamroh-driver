@@ -105,7 +105,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun roleCheckAtLoginAndRestore_rejectsPassengerAndAdminWithUzbekMessageAndSignsOut() = runTest {
+  fun roleCheckAtLoginAndRestore_showsPassengerBecomeDriverChoiceAndRejectsAdmin() = runTest {
     val passengerRepo = FakeHamrohDataSource(mode = "passenger", adminRole = null)
     val passengerVm = HamrohViewModel(passengerRepo)
     advanceUntilIdle()
@@ -117,13 +117,17 @@ class ExampleRobolectricTest {
     advanceUntilIdle()
 
     assertFalse(passengerVm.uiState.value.isAuthenticated)
-    assertEquals(1, passengerRepo.signOutCount)
-    assertEquals(AuthErrorCode.DRIVER_ROLE_REQUIRED, passengerVm.uiState.value.authErrorCode)
-    assertEquals(
-      "Bu ilova faqat haydovchilar uchun. Yo'lovchilar Hamroh Go ilovasidan foydalansin.",
-      passengerVm.uiState.value.authError,
-    )
+    assertTrue(passengerVm.uiState.value.showPassengerUpgradeScreen)
+    assertEquals(0, passengerRepo.signOutCount)
 
+    // Choosing "Chiqish" signs the user out
+    passengerVm.declinePassengerUpgradeAndSignOut()
+    advanceUntilIdle()
+    assertFalse(passengerVm.uiState.value.showPassengerUpgradeScreen)
+    assertFalse(passengerVm.uiState.value.isAuthenticated)
+    assertEquals(1, passengerRepo.signOutCount)
+
+    // Non-driver, non-passenger (e.g. admin) modes are still rejected and signed out immediately
     val adminRepo = FakeHamrohDataSource(mode = "admin", adminRole = "super_admin")
     adminRepo.restoredSession =
       AuthSessionResult(
@@ -136,8 +140,146 @@ class ExampleRobolectricTest {
     advanceUntilIdle()
 
     assertFalse(adminVm.uiState.value.isAuthenticated)
+    assertFalse(adminVm.uiState.value.showPassengerUpgradeScreen)
     assertEquals(1, adminRepo.signOutCount)
     assertEquals(AuthErrorCode.DRIVER_ROLE_REQUIRED, adminVm.uiState.value.authErrorCode)
+  }
+
+  @Test
+  fun passengerUpgrade_choosingBecomeDriverSetsModeToDriverAndOpensVerificationFlow() = runTest {
+    val repo = FakeHamrohDataSource(mode = "passenger", adminRole = null, driverStatus = null)
+    repo.restoredSession =
+      AuthSessionResult(
+        userId = "u_pas",
+        accessToken = "tok",
+        profile = ProfileDto(id = "u_pas", fullName = "Yo'lovchi User", phone = "+998901112233", mode = "passenger"),
+        wallet = WalletDto(userId = "u_pas"),
+        driverVerification = null,
+      )
+    val vm = HamrohViewModel(repo)
+    advanceUntilIdle()
+
+    assertFalse(vm.uiState.value.isAuthenticated)
+    assertTrue(vm.uiState.value.showPassengerUpgradeScreen)
+    assertEquals(0, repo.signOutCount)
+
+    vm.confirmBecomeDriver()
+    advanceUntilIdle()
+
+    assertEquals("driver", repo.mode)
+    assertEquals("u_pas", repo.lastUpgradedUserId)
+    assertTrue(vm.uiState.value.isAuthenticated)
+    assertFalse(vm.uiState.value.showPassengerUpgradeScreen)
+    assertTrue(vm.uiState.value.showDriverVerifModal)
+    assertEquals(DriverVerifState.UNVERIFIED, vm.uiState.value.driverVerifState)
+  }
+
+  @Test
+  fun driverVerificationGating_blocksUnverifiedPendingRejectedAndAllowsApprovedDrivers() = runTest {
+    val repo =
+      FakeHamrohDataSource(
+        adminRole = null,
+        mode = "driver",
+        driverStatus = null,
+        debtBalance = 0,
+      )
+    repo.rideRequests =
+      listOf(
+        RideRequestDto(
+          id = "req_1",
+          passengerId = "pas_1",
+          fromRegion = "Qashqadaryo",
+          fromDistrict = "Kitob tumani",
+          toRegion = "Samarqand",
+          toDistrict = "Samarqand shahri",
+          tripDate = Format.todayIso(),
+          tripTime = "09:00",
+          passengers = 1,
+          offeredPrice = 70000,
+        )
+      )
+    repo.myBookings =
+      mutableListOf(
+        BookingDto(
+          id = "b_draft_1",
+          driverId = "u_1",
+          passengerId = "pas_1",
+          createdBy = "pas_1",
+          fromDistrict = "Kitob tumani",
+          toDistrict = "Samarqand shahri",
+          tripDate = Format.todayIso(),
+          tripTime = "09:30",
+          passengers = 1,
+          finalPrice = 60000,
+          status = "draft",
+        )
+      )
+    val vm = HamrohViewModel(repo)
+    advanceUntilIdle()
+
+    vm.switchAuthMode(AuthMode.LOGIN)
+    vm.updateAuthPhone("901112233")
+    vm.updateAuthPassword("secret123")
+    vm.submitAuth()
+    advanceUntilIdle()
+
+    // 1. Missing driver_verifications row -> blocked from driver actions, profile/settings remain usable
+    assertEquals(DriverVerifState.UNVERIFIED, vm.uiState.value.driverVerifState)
+    vm.sendDriverOffer("req_1")
+    vm.respondToBooking("b_draft_1", true)
+    vm.openCodeEntryModal("b_draft_1", isComplete = false)
+    vm.openBookingChat("b_draft_1")
+    vm.confirmTripTerms()
+    vm.updateChatInput("55000")
+    vm.sendOfferMsg()
+    advanceUntilIdle()
+
+    assertNull(repo.lastOfferedRequestId)
+    assertEquals(0, repo.acceptedBookingsCount)
+    assertNull(vm.uiState.value.codeEntryBookingId)
+    assertTrue(vm.uiState.value.showDriverVerifModal)
+
+    // Profile & verification flow stay available
+    vm.closeDriverVerifModal()
+    vm.openProfileSettings()
+    assertTrue(vm.uiState.value.showProfileSettings)
+    vm.closeProfileSettings()
+
+    // 2. Pending verification -> shows pending message and blocks actions
+    repo.driverStatus = "pending"
+    vm.refreshAllData()
+    advanceUntilIdle()
+    assertEquals(DriverVerifState.PENDING, vm.uiState.value.driverVerifState)
+    vm.sendDriverOffer("req_1")
+    assertEquals("Hujjatlaringiz tekshirilmoqda", vm.uiState.value.toastMessage)
+    vm.respondToBooking("b_draft_1", true)
+    advanceUntilIdle()
+    assertNull(repo.lastOfferedRequestId)
+    assertEquals(0, repo.acceptedBookingsCount)
+
+    // 3. Rejected verification -> exposes rejection reason and blocks actions
+    repo.driverStatus = "rejected"
+    repo.driverRejectionReason = "Pasport raqami mos kelmadi"
+    vm.refreshAllData()
+    advanceUntilIdle()
+    assertEquals(DriverVerifState.REJECTED, vm.uiState.value.driverVerifState)
+    assertEquals("Pasport raqami mos kelmadi", vm.uiState.value.driverRejectionReason)
+    vm.respondToBooking("b_draft_1", true)
+    assertTrue(vm.uiState.value.toastMessage?.contains("Pasport raqami mos kelmadi") == true)
+    advanceUntilIdle()
+    assertEquals(0, repo.acceptedBookingsCount)
+
+    // 4. Approved verification -> driver actions succeed
+    repo.driverStatus = "approved"
+    repo.driverRejectionReason = null
+    vm.refreshAllData()
+    advanceUntilIdle()
+    assertEquals(DriverVerifState.APPROVED, vm.uiState.value.driverVerifState)
+    vm.respondToBooking("b_draft_1", true)
+    vm.sendDriverOffer("req_1")
+    advanceUntilIdle()
+    assertEquals(1, repo.acceptedBookingsCount)
+    assertEquals("req_1", repo.lastOfferedRequestId)
   }
 
   @Test
@@ -705,6 +847,9 @@ private class FakeHamrohDataSource(
   var restoredSession: AuthSessionResult? = null
   var signOutCount: Int = 0
   var signUpModeRecorded: String? = null
+  var driverRejectionReason: String? = null
+  var lastUpgradedUserId: String? = null
+  var acceptedBookingsCount: Int = 0
 
   override fun isServerConfigured(): Boolean = true
   override fun observeOnline(): Flow<Boolean> = flowOf(true)
@@ -747,6 +892,7 @@ private class FakeHamrohDataSource(
         accessToken = "tok",
         profile = ProfileDto(id = "u_1", fullName = fullName, phone = "+998$phoneDigits9", mode = mode, adminRole = adminRole, driverStatus = driverStatus),
         wallet = WalletDto(userId = "u_1", bonusBalance = 25000, debtBalance = debtBalance),
+        driverVerification = fetchMyDriverVerification("u_1"),
       )
     )
   }
@@ -758,8 +904,23 @@ private class FakeHamrohDataSource(
         accessToken = "tok",
         profile = ProfileDto(id = "u_1", fullName = "Haydovchi User", phone = "+998$phoneDigits9", mode = mode, adminRole = adminRole, driverStatus = driverStatus, carInfo = "Chevrolet Cobalt"),
         wallet = WalletDto(userId = "u_1", bonusBalance = 25000, debtBalance = debtBalance),
+        driverVerification = fetchMyDriverVerification("u_1"),
       )
     )
+
+  override suspend fun upgradePassengerToDriver(userId: String): RepoResult<AuthSessionResult> {
+    lastUpgradedUserId = userId
+    mode = "driver"
+    return RepoResult.Ok(
+      AuthSessionResult(
+        userId = userId,
+        accessToken = "tok",
+        profile = ProfileDto(id = userId, fullName = "Haydovchi User", phone = "+998901112233", mode = "driver", adminRole = adminRole, driverStatus = driverStatus, carInfo = "Chevrolet Cobalt"),
+        wallet = WalletDto(userId = userId, bonusBalance = 25000, debtBalance = debtBalance),
+        driverVerification = fetchMyDriverVerification(userId),
+      )
+    )
+  }
 
   override suspend fun restoreSession(): RepoResult<AuthSessionResult?> = RepoResult.Ok(restoredSession)
   override suspend fun signOut() {
@@ -863,7 +1024,10 @@ private class FakeHamrohDataSource(
     return RepoResult.Ok(newId)
   }
 
-  override suspend fun respondToBooking(bookingId: String, accept: Boolean): RepoResult<Unit> = RepoResult.Ok(Unit)
+  override suspend fun respondToBooking(bookingId: String, accept: Boolean): RepoResult<Unit> {
+    if (accept) acceptedBookingsCount++
+    return RepoResult.Ok(Unit)
+  }
   override suspend fun cancelBooking(bookingId: String, reason: String): RepoResult<Unit> = RepoResult.Ok(Unit)
   override suspend fun revealPassengerCode(bookingId: String): RepoResult<String> = RepoResult.Err("unused")
 
@@ -886,7 +1050,15 @@ private class FakeHamrohDataSource(
   override suspend fun sendPriceProposal(bookingId: String, senderId: String, proposedPrice: Int, body: String): RepoResult<MessageDto> = RepoResult.Err("unused")
   override suspend fun respondToProposal(messageId: String, accept: Boolean): RepoResult<Unit> = RepoResult.Ok(Unit)
   override fun observeBookingMessages(bookingId: String): Flow<MessageDto> = flowOf()
-  override suspend fun fetchMyDriverVerification(userId: String): DriverVerificationDto? = null
+  override suspend fun fetchMyDriverVerification(userId: String): DriverVerificationDto? =
+    driverStatus?.let {
+      DriverVerificationDto(
+        id = "dv_1",
+        driverId = userId,
+        status = it,
+        rejectionReason = driverRejectionReason,
+      )
+    }
   override suspend fun submitDriverVerification(
     userId: String,
     fullName: String,
