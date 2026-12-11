@@ -133,6 +133,49 @@ internal fun driverActionBlockMessage(
   }
 }
 
+/**
+ * Local ordering used when the AI ranking service is unavailable: requests on the driver's
+ * preferred route first, then higher price per seat, then higher passenger rating.
+ */
+internal fun localRequestHighlights(
+  requests: List<PassengerRequestItem>,
+  preferredFromDist: String,
+  preferredToDist: String,
+): List<uz.hamroh.app.ai.RequestPriorityHighlight> {
+  if (requests.isEmpty()) return emptyList()
+  val from = preferredFromDist.trim().lowercase()
+  val to = preferredToDist.trim().lowercase()
+  fun routeScore(r: PassengerRequestItem): Int {
+    val route = r.route.lowercase()
+    var score = 0
+    if (from.isNotEmpty() && route.contains(from)) score++
+    if (to.isNotEmpty() && route.contains(to)) score++
+    return score
+  }
+  val ordered =
+    requests.sortedWith(
+      compareByDescending<PassengerRequestItem> { routeScore(it) }
+        .thenByDescending { it.totalPrice.toDouble() / it.party.coerceAtLeast(1) }
+        .thenByDescending { it.rating },
+    )
+  return ordered.mapIndexed { index, r ->
+    uz.hamroh.app.ai.RequestPriorityHighlight(
+      requestId = r.id,
+      badge = if (index == 0) "Eng mos" else "Mos",
+      reason = if (routeScore(r) > 0) "Yo‘nalishingizga mos" else "Narx va reyting bo‘yicha",
+    )
+  }
+}
+
+private fun logAiFailure(stage: String, e: Throwable) {
+  val cause = generateSequence(e) { it.cause?.takeIf { c -> c !== it } }.last()
+  android.util.Log.e(
+    "HamrohViewModel",
+    "$stage failed: ${e.javaClass.simpleName}: ${e.message}; root cause: ${cause.javaClass.simpleName}: ${cause.message}",
+    e,
+  )
+}
+
 internal fun formatAiUserError(e: Exception, fallbackUz: String = DEFAULT_AI_ERROR_UZ): String {
   if (e is AiServiceException && e.message.isNotBlank()) return e.message
   val msg = e.localizedMessage?.trim().orEmpty()
@@ -2296,18 +2339,31 @@ class HamrohViewModel(
           )
         }
       } catch (e: TimeoutCancellationException) {
-        Log.e("HamrohViewModel", "AI request ranking timed out", e)
-        _uiState.update {
-          it.copy(aiRankingLoading = false, aiRankingError = "AI saralash vaqti tugadi. Qayta urining.")
-        }
+        logAiFailure("AI request ranking (timeout)", e)
+        applyLocalRequestRanking(visible, s.fromDist, s.toDist)
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        Log.e("HamrohViewModel", "AI request ranking failed", e)
-        _uiState.update {
-          it.copy(aiRankingLoading = false, aiRankingError = formatAiUserError(e))
-        }
+        logAiFailure("AI request ranking", e)
+        applyLocalRequestRanking(visible, s.fromDist, s.toDist)
       }
+    }
+  }
+
+  private fun applyLocalRequestRanking(
+    visible: List<PassengerRequestItem>,
+    fromDist: String,
+    toDist: String,
+  ) {
+    val highlights = localRequestHighlights(visible, fromDist, toDist)
+    _uiState.update {
+      it.copy(
+        aiRankingLoading = false,
+        aiRequestHighlights = highlights.associateBy { h -> h.requestId },
+        aiSortRequestsActive = highlights.isNotEmpty(),
+        aiRankingError = null,
+        aiRankingNotice = "AI hozir javob bermadi, so‘rovlar oddiy tartibda saralandi.",
+      )
     }
   }
 

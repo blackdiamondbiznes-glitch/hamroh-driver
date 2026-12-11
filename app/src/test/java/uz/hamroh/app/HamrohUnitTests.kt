@@ -779,4 +779,24 @@ class HamrohUnitTests {
     assertEquals("rejected", dto.status)
     assertEquals("u1", dto.toUi().driverId)
   }
+
+  @Test
+  fun localRequestHighlights_ordersByRouteThenPricePerSeatThenRating() {
+    fun req(id: String, route: String, price: Int, party: Int, rating: Double) =
+      uz.hamroh.app.model.PassengerRequestItem(
+        id = id, passengerName = "P", rating = rating, reviewCount = 0, route = route,
+        dateLabel = "", time = "", party = party, totalPrice = price, luggage = "",
+      )
+    val list =
+      listOf(
+        req("cheap", "Chilonzor – Samarqand", 30000, 1, 5.0),
+        req("route", "Kitob tumani – Samarqand shahri", 20000, 1, 4.0),
+        req("pricey", "Chilonzor – Samarqand", 100000, 2, 4.5),
+      )
+    val result =
+      uz.hamroh.app.viewmodel.localRequestHighlights(list, "Kitob tumani", "Samarqand shahri")
+    assertEquals(listOf("route", "pricey", "cheap"), result.map { it.requestId })
+    assertEquals("Eng mos", result.first().badge)
+    assertTrue(uz.hamroh.app.viewmodel.localRequestHighlights(emptyList(), "", "").isEmpty())
+  }
 }
