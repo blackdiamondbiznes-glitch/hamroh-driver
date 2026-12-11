@@ -1,27 +1,23 @@
 package uz.hamroh.app
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -30,8 +26,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -47,10 +41,18 @@ import uz.hamroh.app.ui.screens.HomeScreen
 import uz.hamroh.app.ui.screens.MessagesScreen
 import uz.hamroh.app.ui.screens.ProfileScreen
 import uz.hamroh.app.ui.screens.ProfileSettingsScreen
+import uz.hamroh.app.ui.screens.SplashLoadingScreen
 import uz.hamroh.app.ui.screens.TripsScreen
 import uz.hamroh.app.ui.screens.WizardScreen
 import uz.hamroh.app.viewmodel.HamrohUiState
 import uz.hamroh.app.viewmodel.HamrohViewModel
+
+private enum class AppRootStage {
+  NOT_CONFIGURED,
+  SPLASH_LOADING,
+  AUTH,
+  MAIN,
+}
 
 @Composable
 fun HamrohApp(
@@ -62,102 +64,120 @@ fun HamrohApp(
   ) {
     val isDesktop = maxWidth >= 860.dp
 
-    when {
-      !state.isServerConfigured -> ServerNotConfiguredScreen(language = state.language)
-      state.isInitialLoading && !state.isAuthenticated -> InitialSplashScreen()
-      !state.isAuthenticated -> {
-        Scaffold(
-          containerColor = MaterialTheme.colorScheme.background,
-          contentWindowInsets = WindowInsets.safeDrawing,
-        ) { innerPadding ->
-          AuthScreen(
-            state = state,
-            viewModel = viewModel,
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-          )
-        }
+    val rootStage =
+      when {
+        !state.isServerConfigured -> AppRootStage.NOT_CONFIGURED
+        state.isInitialLoading && !state.isAuthenticated -> AppRootStage.SPLASH_LOADING
+        !state.isAuthenticated -> AppRootStage.AUTH
+        else -> AppRootStage.MAIN
       }
-      else -> {
-        if (state.showProfileSettings) {
-          BackHandler { viewModel.closeProfileSettings() }
-        } else if (state.activeTab == UserTab.MESSAGES && state.mobileChatShowingDetail && !isDesktop) {
-          BackHandler { viewModel.closeMobileChatDetail() }
-        } else if (state.activeTab != UserTab.HOME) {
-          BackHandler { viewModel.setTab(UserTab.HOME) }
-        }
 
-        Scaffold(
-          containerColor = MaterialTheme.colorScheme.background,
-          contentWindowInsets = WindowInsets.safeDrawing,
-          topBar = {
-            Column {
-              HamrohTopHeader(
-                state = state,
-                isDesktop = isDesktop,
-                onSelectTab = viewModel::setTab,
-                onOpenNotifications = viewModel::openNotifications,
-                onToggleTheme = viewModel::toggleTheme,
-              )
-            }
-          },
-          bottomBar = {
-            if (!isDesktop) {
-              HamrohBottomNav(
-                activeTab = state.activeTab,
-                onSelectTab = viewModel::setTab,
-              )
-            }
-          },
-        ) { innerPadding ->
-          Column(
-            modifier = Modifier.fillMaxSize().padding(innerPadding)
-          ) {
-            OfflineBanner(
-              isOffline = !state.isOnline,
-              onRetry = viewModel::retryNetwork,
+    Crossfade(
+      targetState = rootStage,
+      animationSpec = tween(durationMillis = 280),
+      label = "app_root_transition",
+    ) { stage ->
+      when (stage) {
+        AppRootStage.NOT_CONFIGURED -> ServerNotConfiguredScreen(language = state.language)
+        AppRootStage.SPLASH_LOADING ->
+          SplashLoadingScreen(
+            language = state.language,
+            isDark = state.isDark,
+          )
+        AppRootStage.AUTH -> {
+          Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets.safeDrawing,
+          ) { innerPadding ->
+            AuthScreen(
+              state = state,
+              viewModel = viewModel,
+              modifier = Modifier.fillMaxSize().padding(innerPadding),
             )
+          }
+        }
+        AppRootStage.MAIN -> {
+          if (state.showProfileSettings) {
+            BackHandler { viewModel.closeProfileSettings() }
+          } else if (state.activeTab == UserTab.MESSAGES && state.mobileChatShowingDetail && !isDesktop) {
+            BackHandler { viewModel.closeMobileChatDetail() }
+          } else if (state.activeTab != UserTab.HOME) {
+            BackHandler { viewModel.setTab(UserTab.HOME) }
+          }
 
-            Box(
-              modifier = Modifier.weight(1f).fillMaxWidth(),
-              contentAlignment = Alignment.TopCenter,
+          Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            topBar = {
+              Column {
+                HamrohTopHeader(
+                  state = state,
+                  isDesktop = isDesktop,
+                  onSelectTab = viewModel::setTab,
+                  onOpenNotifications = viewModel::openNotifications,
+                  onToggleTheme = viewModel::toggleTheme,
+                )
+              }
+            },
+            bottomBar = {
+              if (!isDesktop) {
+                HamrohBottomNav(
+                  activeTab = state.activeTab,
+                  onSelectTab = viewModel::setTab,
+                )
+              }
+            },
+          ) { innerPadding ->
+            Column(
+              modifier = Modifier.fillMaxSize().padding(innerPadding)
             ) {
-              when (state.activeTab) {
-                UserTab.HOME ->
-                  HomeScreen(
-                    state = state,
-                    viewModel = viewModel,
-                    isDesktop = isDesktop,
-                    isDriverDebt = state.walletDebt > 0,
-                  )
-                UserTab.TRIPS ->
-                  TripsScreen(
-                    state = state,
-                    viewModel = viewModel,
-                    isDesktop = isDesktop,
-                  )
-                UserTab.CREATE ->
-                  WizardScreen(
-                    state = state,
-                    viewModel = viewModel,
-                  )
-                UserTab.MESSAGES ->
-                  MessagesScreen(
-                    state = state,
-                    viewModel = viewModel,
-                    isDesktop = isDesktop,
-                  )
-                UserTab.PROFILE ->
-                  if (state.showProfileSettings) {
-                    ProfileSettingsScreen(
+              OfflineBanner(
+                isOffline = !state.isOnline,
+                onRetry = viewModel::retryNetwork,
+              )
+
+              Box(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.TopCenter,
+              ) {
+                when (state.activeTab) {
+                  UserTab.HOME ->
+                    HomeScreen(
+                      state = state,
+                      viewModel = viewModel,
+                      isDesktop = isDesktop,
+                      isDriverDebt = state.walletDebt > 0,
+                    )
+                  UserTab.TRIPS ->
+                    TripsScreen(
+                      state = state,
+                      viewModel = viewModel,
+                      isDesktop = isDesktop,
+                    )
+                  UserTab.CREATE ->
+                    WizardScreen(
                       state = state,
                       viewModel = viewModel,
                     )
-                  } else {
-                    ProfileScreen(
+                  UserTab.MESSAGES ->
+                    MessagesScreen(
                       state = state,
                       viewModel = viewModel,
+                      isDesktop = isDesktop,
                     )
-                  }
+                  UserTab.PROFILE ->
+                    if (state.showProfileSettings) {
+                      ProfileSettingsScreen(
+                        state = state,
+                        viewModel = viewModel,
+                      )
+                    } else {
+                      ProfileScreen(
+                        state = state,
+                        viewModel = viewModel,
+                      )
+                    }
+                }
               }
             }
           }
@@ -228,26 +248,6 @@ private fun ServerNotConfiguredScreen(language: AppLanguage) {
           textAlign = TextAlign.Center,
         )
       }
-    }
-  }
-}
-
-@Composable
-private fun InitialSplashScreen() {
-  Box(
-    modifier = Modifier.fillMaxSize(),
-    contentAlignment = Alignment.Center,
-  ) {
-    Column(
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-      Image(
-        painter = painterResource(id = R.drawable.img_hamroh_brand),
-        contentDescription = "Hamroh Driver",
-        modifier = Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)),
-      )
-      CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
     }
   }
 }

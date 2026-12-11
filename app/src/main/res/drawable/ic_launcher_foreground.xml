@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_hamroh_driver_fg_1796827302847"
+        android:drawable="@drawable/ic_hamroh_driver_fg"
         android:gravity="center" />
 </layer-list>

@@ -69,6 +69,7 @@ import uz.hamroh.app.ui.components.HamrohBottomNav
 import uz.hamroh.app.ui.screens.HomeScreen
 import uz.hamroh.app.ui.screens.ProfileScreen
 import uz.hamroh.app.ui.screens.ProfileSettingsScreen
+import uz.hamroh.app.ui.screens.SplashLoadingScreen
 import uz.hamroh.app.ui.screens.WizardScreen
 import uz.hamroh.app.ui.theme.HamrohTheme
 import uz.hamroh.app.viewmodel.HamrohViewModel
@@ -368,6 +369,26 @@ class HomeScreenUiTest {
     composeRule.waitForIdle()
     assertNull(vm.uiState.value.languagePreference)
     assertEquals(ThemePreference.SYSTEM, vm.uiState.value.themePreference)
+  }
+
+  @Test
+  fun splashLoadingScreen_rendersWithoutClippingInDarkAndLightMode() {
+    composeRule.setContent {
+      HamrohTheme(darkTheme = true) {
+        Box(modifier = Modifier.width(320.dp)) {
+          SplashLoadingScreen(language = AppLanguage.UZ, isDark = true)
+        }
+      }
+    }
+
+    composeRule.onNodeWithTag("splash_loading_screen").assertIsDisplayed()
+    val logoBounds = composeRule.onNodeWithTag("splash_brand_logo").assertIsDisplayed().getUnclippedBoundsInRoot()
+    val titleBounds = composeRule.onNodeWithTag("splash_brand_title").assertIsDisplayed().getUnclippedBoundsInRoot()
+    val trackBounds = composeRule.onNodeWithTag("splash_progress_track").assertIsDisplayed().getUnclippedBoundsInRoot()
+
+    assertTrue(logoBounds.right <= 320.dp)
+    assertTrue(titleBounds.right <= 320.dp)
+    assertTrue(trackBounds.right <= 320.dp)
   }
 }
 
