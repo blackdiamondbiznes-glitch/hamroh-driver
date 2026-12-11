@@ -15,20 +15,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import uz.hamroh.app.BuildConfig
 import uz.hamroh.app.data.HamrohLegalRepository
-import uz.hamroh.app.data.model.AdminDashboardDto
 import uz.hamroh.app.data.model.BookingDto
 import uz.hamroh.app.data.model.DriverVerificationDto
+import uz.hamroh.app.data.model.ProfileDto
 import uz.hamroh.app.data.model.PublicProfileDto
 import uz.hamroh.app.data.model.RideRequestDto
 import uz.hamroh.app.data.model.TripDto
-import uz.hamroh.app.data.model.toDisputeUi
 import uz.hamroh.app.data.model.toUi
 import uz.hamroh.app.data.repository.HamrohDataSource
 import uz.hamroh.app.data.repository.HamrohRepository
 import uz.hamroh.app.data.repository.RepoResult
-import uz.hamroh.app.domain.AdminLogic
 import uz.hamroh.app.domain.AdminRole
 import uz.hamroh.app.domain.AuthHelpers
 import uz.hamroh.app.domain.Format
@@ -38,11 +35,6 @@ import uz.hamroh.app.domain.InputFormat
 import uz.hamroh.app.domain.ListingFlow
 import uz.hamroh.app.model.AcceptanceKind
 import uz.hamroh.app.model.AcceptanceMethod
-import uz.hamroh.app.model.AdminLogItem
-import uz.hamroh.app.model.AdminModuleConfig
-import uz.hamroh.app.model.AdminModuleItem
-import uz.hamroh.app.model.AdminPage
-import uz.hamroh.app.model.AdminPeriod
 import uz.hamroh.app.model.AppLanguage
 import uz.hamroh.app.model.AppMode
 import uz.hamroh.app.model.AuthErrorCode
@@ -50,26 +42,23 @@ import uz.hamroh.app.model.AuthMode
 import uz.hamroh.app.model.BookingItem
 import uz.hamroh.app.model.ChatMessage
 import uz.hamroh.app.model.ChatThread
-import uz.hamroh.app.model.DisputeItem
 import uz.hamroh.app.model.DriverVerifState
 import uz.hamroh.app.model.LegalAcceptanceRecord
-import uz.hamroh.app.model.LegalAuditEntry
 import uz.hamroh.app.model.LegalDocType
 import uz.hamroh.app.model.LegalDocumentVersion
 import uz.hamroh.app.model.ListingItem
 import uz.hamroh.app.model.NotificationItem
 import uz.hamroh.app.model.PassengerRequestItem
-import uz.hamroh.app.model.PeriodMetricSet
-import uz.hamroh.app.model.SafetyItem
 import uz.hamroh.app.model.SubmittedReview
 import uz.hamroh.app.model.TripsSubTab
 import uz.hamroh.app.model.UserTab
-import uz.hamroh.app.model.VerificationItem
 import uz.hamroh.app.model.WizardDraft
 import uz.hamroh.app.model.WizardTimeMode
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import uz.hamroh.app.ai.AiServiceException
+import uz.hamroh.app.ai.DEFAULT_AI_ERROR_UZ
 import uz.hamroh.app.ai.DriverAiDataSource
 import uz.hamroh.app.ai.FirebaseDriverAiService
 import uz.hamroh.app.ai.RequestPriorityHighlight
@@ -80,6 +69,35 @@ import uz.hamroh.app.domain.UzbekistanGeoCoords
 import uz.hamroh.app.model.DriverDashboardSnapshot
 import uz.hamroh.app.model.ThemePreference
 import uz.hamroh.app.model.authStrings
+
+internal fun isAllowedDriverProfile(profile: ProfileDto?): Boolean {
+  if (profile == null) return false
+  val role = profile.role?.trim()?.lowercase()
+  val hasAdminRole = AdminRole.fromRaw(profile.adminRole).isAdmin
+  return role == "driver" && !hasAdminRole
+}
+
+internal fun formatAiUserError(e: Exception, fallbackUz: String = DEFAULT_AI_ERROR_UZ): String {
+  if (e is AiServiceException && e.message.isNotBlank()) return e.message
+  val msg = e.localizedMessage?.trim().orEmpty()
+  if (msg.isBlank() || msg.length > 90) return fallbackUz
+  val lowered = msg.lowercase()
+  val looksTechnical =
+    listOf(
+      "http",
+      "exception",
+      "status",
+      "server",
+      "blocked",
+      "unexpected",
+      "failed",
+      "socket",
+      "timeout",
+      "json",
+      "error code",
+    ).any { it in lowered }
+  return if (looksTechnical) fallbackUz else msg
+}
 
 object HamrohRepositoryProvider {
   @SuppressLint("StaticFieldLeak")
@@ -108,7 +126,6 @@ data class HamrohUiState(
   val isInitialLoading: Boolean = false,
   val isAuthenticated: Boolean = false,
   val currentUserId: String = "",
-  val adminRole: AdminRole = AdminRole.NONE,
   val themePreference: ThemePreference = ThemePreference.SYSTEM,
   val isDark: Boolean = false,
   val languagePreference: AppLanguage? = null,
@@ -181,38 +198,12 @@ data class HamrohUiState(
   val reviewStars: Int = 5,
   val reviewCriteria: Set<String> = emptySet(),
   val reviewComment: String = "",
-  // Admin
-  val adminPage: AdminPage = AdminPage.PANEL,
-  val adminPeriod: AdminPeriod = AdminPeriod.TODAY,
-  val adminDashboard: AdminDashboardDto? = null,
-  val adminUsers: List<AdminModuleItem> = emptyList(),
-  val adminDrivers: List<AdminModuleItem> = emptyList(),
-  val adminListings: List<AdminModuleItem> = emptyList(),
-  val adminFinanceRows: List<AdminModuleItem> = emptyList(),
-  val adminReviews: List<AdminModuleItem> = emptyList(),
-  val adminBookings: List<BookingItem> = emptyList(),
-  val verifTab: String = "pending",
-  val driversFilter: String = "all",
-  val verifications: List<VerificationItem> = emptyList(),
-  val adminLogs: List<AdminLogItem> = emptyList(),
-  val disputes: List<DisputeItem> = emptyList(),
-  val safetyItems: List<SafetyItem> = emptyList(),
-  val adminModFilter: String = "Barchasi",
-  val adminModSearch: String = "",
-  val adminModDetailId: String? = null,
-  val activeVerifDrawerId: String? = null,
-  val verifRejectReason: String = "",
-  val verifRejectError: Boolean = false,
-  val activeDisputeDrawerId: String? = null,
-  val activeSafetyDrawerId: String? = null,
   // Legal & Consent System
   val legalDocuments: List<LegalDocumentVersion> = emptyList(),
   val legalAcceptanceRecords: List<LegalAcceptanceRecord> = emptyList(),
-  val legalAuditLogs: List<LegalAuditEntry> = emptyList(),
   val activeLegalDocRequest: Pair<LegalDocType, String?>? = null,
   val showReacceptanceModal: Boolean = false,
   val reacceptanceDismissedForSession: Boolean = false,
-  val legalAdminError: String? = null,
   // Toast
   val toastMessage: String? = null,
   // Refresh, GPS & Map
@@ -266,21 +257,6 @@ data class HamrohUiState(
 
   val wizardTotalSteps: Int
     get() = 4
-
-  val currentPeriodMetrics: PeriodMetricSet
-    get() {
-      val d = adminDashboard
-      return if (d == null) {
-        PeriodMetricSet("0", Format.formatSum(0), Format.formatSum(0), Format.formatSum(0))
-      } else {
-        PeriodMetricSet(
-          trips = d.trips.toString(),
-          sum = Format.formatSum(d.grossSum),
-          comm = Format.formatSum(d.commissionSum),
-          bonus = Format.formatSum(d.bonusSum),
-        )
-      }
-    }
 }
 
 class HamrohViewModel(
@@ -301,7 +277,6 @@ class HamrohViewModel(
         languagePreference = null,
         language = lastSystemLanguage,
         legalDocuments = legalRepository.initialDocuments(),
-        legalAuditLogs = legalRepository.initialAuditLogs(),
       )
     )
   val uiState: StateFlow<HamrohUiState> = _uiState.asStateFlow()
@@ -352,24 +327,28 @@ class HamrohViewModel(
         is RepoResult.Ok -> {
           val session = restored.data
           if (session != null) {
-            applySignedInSession(
-              userId = session.userId,
-              profile = session.profile,
-              wallet = session.wallet,
-              fallbackName = "",
-              fallbackPhone = "",
-            )
-            repository.getCachedDriverSnapshot(session.userId)?.let { snap ->
-              _uiState.update { s ->
-                s.copy(
-                  passengerRequests = snap.passengerRequests.ifEmpty { s.passengerRequests },
-                  bookings = snap.bookings.ifEmpty { s.bookings },
-                  myListings = snap.myListings.ifEmpty { s.myListings },
-                )
+            if (!isAllowedDriverProfile(session.profile)) {
+              rejectNonDriverAndSignOut(_uiState.value.language)
+            } else {
+              applySignedInSession(
+                userId = session.userId,
+                profile = session.profile,
+                wallet = session.wallet,
+                fallbackName = "",
+                fallbackPhone = "",
+              )
+              repository.getCachedDriverSnapshot(session.userId)?.let { snap ->
+                _uiState.update { s ->
+                  s.copy(
+                    passengerRequests = snap.passengerRequests.ifEmpty { s.passengerRequests },
+                    bookings = snap.bookings.ifEmpty { s.bookings },
+                    myListings = snap.myListings.ifEmpty { s.myListings },
+                  )
+                }
               }
+              loadLegalDocumentsAndState(userId = session.userId)
+              refreshAllData()
             }
-            loadLegalDocumentsAndState(userId = session.userId)
-            refreshAllData()
           }
         }
         is RepoResult.Err -> Unit
@@ -414,7 +393,7 @@ class HamrohViewModel(
 
   private fun applySignedInSession(
     userId: String,
-    profile: uz.hamroh.app.data.model.ProfileDto?,
+    profile: ProfileDto?,
     wallet: uz.hamroh.app.data.model.WalletDto?,
     fallbackName: String,
     fallbackPhone: String,
@@ -423,18 +402,14 @@ class HamrohViewModel(
     val phoneDisplay =
       profile?.phone?.takeIf { it.isNotBlank() }?.let { InputFormat.formatUzPhoneDisplay(it) }
         ?: fallbackPhone
-    val adminRole = AdminRole.fromRaw(profile?.adminRole)
     val debt = (wallet?.debtBalance ?: wallet?.commissionDebt ?: 0).coerceAtLeast(0)
     val verifState = mapDriverVerifState(profile?.driverStatus, debt)
     val currentState = _uiState.value
     val lang = currentState.languagePreference ?: lastSystemLanguage
-    val safeAdminPage = AdminLogic.coerceAllowedPage(currentState.adminPage, adminRole, BuildConfig.DEBUG)
     _uiState.update {
       it.copy(
         isAuthenticated = true,
         currentUserId = userId,
-        adminRole = adminRole,
-        adminPage = safeAdminPage,
         profileName = displayName,
         profileInitials = Format.initialsOf(displayName),
         profilePhone = phoneDisplay,
@@ -467,8 +442,6 @@ class HamrohViewModel(
   private suspend fun loadLegalDocumentsAndState(userId: String?) {
     val remoteDocs = repository.fetchLegalDocumentsOrNull()
     val docs = remoteDocs ?: legalRepository.initialDocuments()
-    val remoteAudit = if (userId != null) repository.fetchLegalAuditLogsOrNull() else null
-    val audit = remoteAudit ?: legalRepository.initialAuditLogs()
 
     val acceptances: List<LegalAcceptanceRecord> =
       if (userId != null) {
@@ -508,7 +481,6 @@ class HamrohViewModel(
       it.copy(
         legalDocuments = docs,
         legalAcceptanceRecords = acceptances,
-        legalAuditLogs = audit,
         showReacceptanceModal = needsReaccept && !it.reacceptanceDismissedForSession,
       )
     }
@@ -643,6 +615,45 @@ class HamrohViewModel(
     _uiState.update { it.copy(authOptionalConsent = !it.authOptionalConsent) }
   }
 
+  private suspend fun rejectNonDriverAndSignOut(language: AppLanguage) {
+    realtimeMessagesJob?.cancel()
+    repository.signOut()
+    _uiState.update {
+      it.copy(
+        isAuthenticated = false,
+        currentUserId = "",
+        authLoading = false,
+        authPassword = "",
+        authErrorCode = AuthErrorCode.DRIVER_ROLE_REQUIRED,
+        authError = authStrings(language).errDriverOnly,
+        showProfileSettings = false,
+        showReacceptanceModal = false,
+        reacceptanceDismissedForSession = false,
+        bookings = emptyList(),
+        myListings = emptyList(),
+        threads = emptyList(),
+        activeThreadId = "",
+        notifications = emptyList(),
+        walletBonusBalance = 0,
+        walletPersonalBalance = 0,
+        walletDebt = 0,
+        wizardAiSuggestion = null,
+        wizardAiError = null,
+        aiRequestHighlights = emptyMap(),
+        aiRankingNotice = null,
+        aiRankingError = null,
+        aiSortRequestsActive = false,
+        chatTranslations = emptyMap(),
+        chatAiReplies = emptyList(),
+        profileAiInsight = "",
+        profileAiNotice = null,
+        profileAiError = null,
+        focusedMapRequestId = null,
+        showFullMapModal = false,
+      )
+    }
+  }
+
   fun submitAuth() {
     val s = _uiState.value
     if (s.authLoading) return
@@ -682,6 +693,10 @@ class HamrohViewModel(
         when (val res = repository.signIn(digits, s.authPassword)) {
           is RepoResult.Ok -> {
             val session = res.data
+            if (!isAllowedDriverProfile(session.profile)) {
+              rejectNonDriverAndSignOut(s.language)
+              return@launch
+            }
             applySignedInSession(
               userId = session.userId,
               profile = session.profile,
@@ -710,6 +725,10 @@ class HamrohViewModel(
         when (val res = repository.signUp(digits, s.authPassword, displayName)) {
           is RepoResult.Ok -> {
             val session = res.data
+            if (session.profile != null && !isAllowedDriverProfile(session.profile)) {
+              rejectNonDriverAndSignOut(s.language)
+              return@launch
+            }
             val termsDoc =
               applicableLegalDocument(LegalDocType.TERMS_OF_SERVICE)
                 ?: legalRepository.initialDocuments().first()
@@ -781,7 +800,6 @@ class HamrohViewModel(
         it.copy(
           isAuthenticated = false,
           currentUserId = "",
-          adminRole = AdminRole.NONE,
           showProfileSettings = false,
           showReacceptanceModal = false,
           reacceptanceDismissedForSession = false,
@@ -935,6 +953,10 @@ class HamrohViewModel(
 
     if (uid.isNotBlank()) {
       val profile = profileDef.await()
+      if (profile != null && !isAllowedDriverProfile(profile)) {
+        rejectNonDriverAndSignOut(_uiState.value.language)
+        return@coroutineScope
+      }
       val wallet = walletDef.await()
       val debt = (wallet?.debtBalance ?: wallet?.commissionDebt ?: 0).coerceAtLeast(0)
       val verif = mapDriverVerifState(profile?.driverStatus, debt)
@@ -947,7 +969,6 @@ class HamrohViewModel(
           averageRating = (profile?.ratingAvg ?: s.averageRating).coerceIn(0.0, 5.0),
           ratingCount = (profile?.ratingCount ?: s.ratingCount).coerceAtLeast(0),
           driverVerifState = verif,
-          adminRole = AdminRole.fromRaw(profile?.adminRole),
         )
       }
     }
@@ -985,10 +1006,6 @@ class HamrohViewModel(
 
     if (nextActiveThread.isNotBlank()) {
       loadMessagesForThread(nextActiveThread)
-    }
-
-    if (_uiState.value.adminRole.isAdmin) {
-      refreshAdminData()
     }
   }
 
@@ -1208,125 +1225,6 @@ class HamrohViewModel(
       )
     }
     showToast("Yangilangan shartlar (${pendingDoc.version}) tasdiqlandi")
-  }
-
-  fun clearLegalAdminError() {
-    _uiState.update { it.copy(legalAdminError = null) }
-  }
-
-  fun createLegalDraftVersion(
-    type: LegalDocType,
-    newVersion: String,
-    operatorName: String,
-    effectiveDateLabel: String,
-    requiresReacceptance: Boolean,
-    taxId: String = "",
-    legalAddress: String = "",
-    email: String = "",
-    supportChannel: String = "",
-    domain: String = "",
-  ) {
-    val s = _uiState.value
-    viewModelScope.launch {
-      val remote =
-        repository.adminCreateLegalDraftOrNull(
-          type,
-          newVersion,
-          operatorName,
-          effectiveDateLabel,
-          requiresReacceptance,
-          taxId,
-          legalAddress,
-          email,
-          supportChannel,
-          domain,
-        )
-      if (remote != null) {
-        when (remote) {
-          is RepoResult.Ok -> {
-            loadLegalDocumentsAndState(s.currentUserId)
-            _uiState.update { it.copy(legalAdminError = null) }
-            showToast("Yangi loyiha versiyasi ($newVersion) yaratildi")
-          }
-          is RepoResult.Err -> _uiState.update { it.copy(legalAdminError = remote.message) }
-        }
-        return@launch
-      }
-      val (res, nextDocs, nextLogs) =
-        legalRepository.createDraftVersion(
-          actorRole = s.adminRole,
-          type = type,
-          newVersion = newVersion,
-          operatorName = operatorName,
-          effectiveDateLabel = effectiveDateLabel,
-          requiresReacceptance = requiresReacceptance,
-          documents = s.legalDocuments,
-          auditLogs = s.legalAuditLogs,
-          taxId = taxId,
-          legalAddress = legalAddress,
-          email = email,
-          supportChannel = supportChannel,
-          domain = domain,
-        )
-      if (!res.ok) {
-        _uiState.update { it.copy(legalAdminError = res.errorMessage) }
-      } else {
-        _uiState.update { it.copy(legalDocuments = nextDocs, legalAuditLogs = nextLogs, legalAdminError = null) }
-        showToast("Yangi loyiha versiyasi ($newVersion) yaratildi")
-      }
-    }
-  }
-
-  fun markLegalDocumentReviewed(documentId: String) {
-    val s = _uiState.value
-    viewModelScope.launch {
-      val remote = repository.adminMarkLegalReviewedOrNull(documentId)
-      if (remote != null) {
-        when (remote) {
-          is RepoResult.Ok -> {
-            loadLegalDocumentsAndState(s.currentUserId)
-            _uiState.update { it.copy(legalAdminError = null) }
-            showToast("Yuridik ko‘rik tasdiqlandi")
-          }
-          is RepoResult.Err -> _uiState.update { it.copy(legalAdminError = remote.message) }
-        }
-        return@launch
-      }
-      val (res, nextDocs, nextLogs) =
-        legalRepository.markDocumentReviewed(s.adminRole, documentId, s.legalDocuments, s.legalAuditLogs)
-      if (!res.ok) {
-        _uiState.update { it.copy(legalAdminError = res.errorMessage) }
-      } else {
-        _uiState.update { it.copy(legalDocuments = nextDocs, legalAuditLogs = nextLogs, legalAdminError = null) }
-        showToast("Yuridik ko‘rik tasdiqlandi")
-      }
-    }
-  }
-
-  fun activateLegalDocument(documentId: String) {
-    val s = _uiState.value
-    viewModelScope.launch {
-      val remote = repository.adminActivateLegalOrNull(documentId)
-      if (remote != null) {
-        when (remote) {
-          is RepoResult.Ok -> {
-            loadLegalDocumentsAndState(s.currentUserId)
-            _uiState.update { it.copy(legalAdminError = null) }
-            showToast("Huquqiy hujjat rasmiy ACTIVE holatga o‘tkazildi")
-          }
-          is RepoResult.Err -> _uiState.update { it.copy(legalAdminError = remote.message) }
-        }
-        return@launch
-      }
-      val (res, nextDocs, nextLogs) =
-        legalRepository.activateDocumentVersion(s.adminRole, documentId, s.legalDocuments, s.legalAuditLogs)
-      if (!res.ok) {
-        _uiState.update { it.copy(legalAdminError = res.errorMessage) }
-      } else {
-        _uiState.update { it.copy(legalDocuments = nextDocs, legalAuditLogs = nextLogs, legalAdminError = null) }
-        showToast("Huquqiy hujjat rasmiy ACTIVE holatga o‘tkazildi")
-      }
-    }
   }
 
   // ---- Navigation & Mode ----
@@ -2062,329 +1960,6 @@ class HamrohViewModel(
     showToast("Ma’lumotlar yangilanmoqda")
   }
 
-  // ---- Admin ----
-
-  fun refreshAdminData() {
-    val s = _uiState.value
-    if (!s.adminRole.isAdmin) return
-    viewModelScope.launch {
-      val dashboard = repository.fetchAdminDashboard(s.adminPeriod)
-      val finance = repository.fetchAdminFinanceRows().map { it.toUi() }
-      if (s.adminRole.isFinanceOnly) {
-        _uiState.update {
-          it.copy(
-            adminDashboard = dashboard,
-            adminFinanceRows = finance,
-          )
-        }
-        return@launch
-      }
-      val verifs = repository.fetchAdminVerifications().map { it.toUi() }
-      val users = repository.fetchAdminUsers().map { it.toUi() }
-      val drivers = repository.fetchAdminDrivers().map { it.toUi() }
-      val listings = repository.fetchAdminListings().map { it.toUi() }
-      val bookingsRaw = repository.fetchAdminBookings()
-      val bookingsUi =
-        bookingsRaw.map { b ->
-          b.toUi(s.currentUserId, null, null, null)
-        }
-      val disputesUi =
-        bookingsRaw
-          .filter { it.status == "disputed" }
-          .map { b -> b.toDisputeUi("${b.fromDistrict.orEmpty()} → ${b.toDistrict.orEmpty()}".trim(' ', '→')) }
-      val reviews = repository.fetchAdminReviews().map { it.toUi() }
-      val complaints = repository.fetchAdminComplaints().map { it.toUi() }
-      val logs = repository.fetchAdminLogs().map { it.toUi() }
-      _uiState.update {
-        it.copy(
-          adminDashboard = dashboard,
-          verifications = verifs,
-          adminUsers = users,
-          adminDrivers = drivers,
-          adminListings = listings,
-          adminFinanceRows = finance,
-          adminBookings = bookingsUi,
-          disputes = disputesUi,
-          adminReviews = reviews,
-          safetyItems = complaints,
-          adminLogs = logs,
-        )
-      }
-    }
-  }
-
-  fun setAdminPage(page: AdminPage) {
-    val s = _uiState.value
-    val allowed = AdminLogic.visibleAdminPages(s.adminRole, BuildConfig.DEBUG)
-    if (page !in allowed) {
-      showToast("Bu bo‘lim uchun ruxsat yo‘q")
-      _uiState.update { it.copy(adminPage = allowed.firstOrNull() ?: AdminPage.PANEL, adminModDetailId = null) }
-      return
-    }
-    _uiState.update {
-      it.copy(
-        adminPage = page,
-        adminModDetailId = null,
-        adminModSearch = "",
-        adminModFilter = "Barchasi",
-      )
-    }
-  }
-
-  fun openAdminFiltered(page: AdminPage, filter: String) {
-    val s = _uiState.value
-    val targetPage = AdminLogic.coerceAllowedPage(page, s.adminRole, BuildConfig.DEBUG)
-    if (targetPage == AdminPage.DRIVERS) {
-      _uiState.update {
-        it.copy(adminPage = targetPage, driversFilter = filter, adminModDetailId = null)
-      }
-    } else {
-      _uiState.update {
-        it.copy(adminPage = targetPage, adminModFilter = filter, adminModDetailId = null, adminModSearch = "")
-      }
-    }
-  }
-
-  fun setAdminPeriod(period: AdminPeriod) {
-    _uiState.update { it.copy(adminPeriod = period) }
-    refreshAdminData()
-  }
-
-  fun setVerifTab(tab: String) {
-    _uiState.update { it.copy(verifTab = tab) }
-  }
-
-  fun setDriversFilter(filter: String) {
-    _uiState.update { it.copy(driversFilter = filter) }
-  }
-
-  fun updateAdminModFilter(filter: String) {
-    _uiState.update { it.copy(adminModFilter = filter) }
-  }
-
-  fun updateAdminModSearch(q: String) {
-    _uiState.update { it.copy(adminModSearch = q) }
-  }
-
-  fun openAdminModDetail(id: String?) {
-    _uiState.update { it.copy(adminModDetailId = id) }
-  }
-
-  fun openVerifDrawer(id: String) {
-    _uiState.update {
-      it.copy(activeVerifDrawerId = id, verifRejectReason = "", verifRejectError = false)
-    }
-  }
-
-  fun closeVerifDrawer() {
-    _uiState.update { it.copy(activeVerifDrawerId = null, verifRejectError = false) }
-  }
-
-  fun updateVerifRejectReason(reason: String) {
-    _uiState.update { it.copy(verifRejectReason = reason, verifRejectError = false) }
-  }
-
-  fun approveVerification(id: String) {
-    viewModelScope.launch {
-      when (val res = repository.adminReviewVerification(id, approve = true, reason = "")) {
-        is RepoResult.Ok -> {
-          _uiState.update { it.copy(activeVerifDrawerId = null) }
-          refreshAdminData()
-          showToast("Haydovchi tasdiqlandi")
-        }
-        is RepoResult.Err -> showToast(res.message)
-      }
-    }
-  }
-
-  fun rejectVerification(id: String) {
-    val reason = _uiState.value.verifRejectReason.trim()
-    if (reason.isEmpty()) {
-      _uiState.update { it.copy(verifRejectError = true) }
-      return
-    }
-    viewModelScope.launch {
-      when (val res = repository.adminReviewVerification(id, approve = false, reason = reason)) {
-        is RepoResult.Ok -> {
-          _uiState.update { it.copy(activeVerifDrawerId = null, verifRejectError = false) }
-          refreshAdminData()
-          showToast("Ariza rad etildi")
-        }
-        is RepoResult.Err -> showToast(res.message)
-      }
-    }
-  }
-
-  fun openDisputeDrawer(id: String) {
-    _uiState.update { it.copy(activeDisputeDrawerId = id) }
-  }
-
-  fun closeDisputeDrawer() {
-    _uiState.update { it.copy(activeDisputeDrawerId = null) }
-  }
-
-  fun openSafetyDrawer(id: String) {
-    _uiState.update { it.copy(activeSafetyDrawerId = id) }
-  }
-
-  fun closeSafetyDrawer() {
-    _uiState.update { it.copy(activeSafetyDrawerId = null) }
-  }
-
-  fun resolveComplaint(complaintId: String, resolution: String = "Hal qilindi") {
-    viewModelScope.launch {
-      when (val res = repository.adminResolveComplaint(complaintId, resolution)) {
-        is RepoResult.Ok -> {
-          _uiState.update { it.copy(activeSafetyDrawerId = null) }
-          refreshAdminData()
-          showToast("Shikoyat hal qilindi")
-        }
-        is RepoResult.Err -> showToast(res.message)
-      }
-    }
-  }
-
-  fun toggleUserBlock(userId: String, currentlyBlocked: Boolean) {
-    val nextStatus = if (currentlyBlocked) "active" else "blocked"
-    viewModelScope.launch {
-      when (val res = repository.adminSetUserStatus(userId, nextStatus)) {
-        is RepoResult.Ok -> {
-          refreshAdminData()
-          showToast(if (currentlyBlocked) "Blokdan chiqarildi" else "Foydalanuvchi bloklandi")
-        }
-        is RepoResult.Err -> showToast(res.message)
-      }
-    }
-  }
-
-  fun updatePlatformSetting(key: String, value: String) {
-    viewModelScope.launch {
-      when (val res = repository.adminUpdateSetting(key, value)) {
-        is RepoResult.Ok -> {
-          loadGeoAndSettings()
-          showToast("Sozlama yangilandi")
-        }
-        is RepoResult.Err -> showToast(res.message)
-      }
-    }
-  }
-
-  fun sendAdminBroadcast(title: String, body: String) {
-    if (title.isBlank() || body.isBlank()) return
-    viewModelScope.launch {
-      when (val res = repository.adminSendNotification(title.trim(), body.trim(), null)) {
-        is RepoResult.Ok -> showToast("Bildirishnoma yuborildi")
-        is RepoResult.Err -> showToast(res.message)
-      }
-    }
-  }
-
-  fun buildAdminModuleConfig(page: AdminPage): AdminModuleConfig? {
-    val s = _uiState.value
-    return when (page) {
-      AdminPage.USERS ->
-        AdminModuleConfig(
-          page = page,
-          title = "Foydalanuvchilar",
-          sub = "Ro‘yxatdan o‘tgan hisoblar va holatlar",
-          filters = listOf("Barchasi", "Tasdiqlangan", "Bloklangan"),
-          items = s.adminUsers,
-        )
-      AdminPage.VEHICLES ->
-        AdminModuleConfig(
-          page = page,
-          title = "Avtomobillar",
-          sub = "Tasdiqlangan haydovchi transport vositalari",
-          filters = listOf("Barchasi", "Tasdiqlangan", "Kutilmoqda"),
-          items =
-            s.verifications.map { v ->
-              AdminModuleItem(
-                id = "veh_${v.id}",
-                title = "${v.carModel} · ${v.carPlate}".trim(' ', '·'),
-                sub = "Egasi: ${v.driverName} · ${v.carColor}",
-                status = Format.localizedStatusLabel(v.status),
-                rawStatus = v.status,
-              )
-            },
-        )
-      AdminPage.LISTINGS ->
-        AdminModuleConfig(
-          page = page,
-          title = "E’lonlar",
-          sub = "Haydovchi safarlari va yo‘lovchi so‘rovlari",
-          filters = listOf("Barchasi", "Tasdiqlangan", "Bekor qilingan"),
-          items = s.adminListings,
-        )
-      AdminPage.BOOKINGS ->
-        AdminModuleConfig(
-          page = page,
-          title = "Bandlovlar",
-          sub = "Tasdiqlangan, safardagi va yakunlangan bandlovlar",
-          filters = listOf("Barchasi", "Tasdiqlangan", "Safarda", "Yakunlandi", "Bahsli"),
-          items =
-            s.adminBookings.map { b ->
-              AdminModuleItem(
-                id = b.id,
-                title = b.route,
-                sub = "${b.date} · ${b.time} · ${b.party} kishi · ${Format.formatSum(b.price)}",
-                status = b.status,
-                rawStatus = b.rawStatus,
-              )
-            },
-        )
-      AdminPage.FINANCE ->
-        AdminModuleConfig(
-          page = page,
-          title = "Moliya va hamyonlar",
-          sub = "Komissiya ${s.commissionPercent}% · Xush kelibsiz bonusi ${Format.formatSum(s.welcomeBonusAmount)}",
-          filters = listOf("Barchasi", "Komissiya", "Bonus"),
-          items = s.adminFinanceRows,
-        )
-      AdminPage.REVIEWS ->
-        AdminModuleConfig(
-          page = page,
-          title = "Baholar",
-          sub = "Safardan keyingi sharhlar va reytinglar",
-          filters = listOf("Barchasi"),
-          items = s.adminReviews,
-        )
-      AdminPage.NOTIFICATIONS ->
-        AdminModuleConfig(
-          page = page,
-          title = "Bildirishnomalar",
-          sub = "Tizim xabarlarini boshqarish",
-          filters = listOf("Barchasi"),
-          items =
-            s.notifications.map { n ->
-              AdminModuleItem(
-                id = n.id,
-                title = n.title,
-                sub = "${n.body} · ${n.time}",
-                status = if (n.read) "O‘qilgan" else "Yangi",
-              )
-            },
-        )
-      AdminPage.AUDIT ->
-        AdminModuleConfig(
-          page = page,
-          title = "Audit jurnali",
-          sub = "Admin va tizim amallari tarixi",
-          filters = listOf("Barchasi"),
-          items =
-            s.adminLogs.mapIndexed { idx, log ->
-              AdminModuleItem(
-                id = "log_$idx",
-                title = "${log.action} (${log.verificationId})",
-                sub = log.at,
-                status = Format.localizedStatusLabel(log.status),
-                rawStatus = log.status,
-              )
-            },
-        )
-      else -> null
-    }
-  }
-
   // ---- GPS, Map & AI Copilot ----
 
   fun updateDriverLocation(lat: Double, lon: Double) {
@@ -2437,7 +2012,7 @@ class HamrohViewModel(
       } catch (e: Exception) {
         Log.e("HamrohViewModel", "Wizard AI failed", e)
         _uiState.update {
-          it.copy(wizardAiLoading = false, wizardAiError = e.localizedMessage ?: "AI yordamida xatolik.")
+          it.copy(wizardAiLoading = false, wizardAiError = formatAiUserError(e))
         }
       }
     }
@@ -2513,7 +2088,7 @@ class HamrohViewModel(
       } catch (e: Exception) {
         Log.e("HamrohViewModel", "AI request ranking failed", e)
         _uiState.update {
-          it.copy(aiRankingLoading = false, aiRankingError = e.localizedMessage ?: "AI saralashda xatolik.")
+          it.copy(aiRankingLoading = false, aiRankingError = formatAiUserError(e))
         }
       }
     }
@@ -2547,7 +2122,7 @@ class HamrohViewModel(
       } catch (e: Exception) {
         Log.e("HamrohViewModel", "AI translation failed", e)
         _uiState.update {
-          it.copy(translatingMessageId = null, chatTranslateError = e.localizedMessage ?: "Tarjimada xatolik.")
+          it.copy(translatingMessageId = null, chatTranslateError = formatAiUserError(e))
         }
       }
     }
@@ -2584,7 +2159,7 @@ class HamrohViewModel(
       } catch (e: Exception) {
         Log.e("HamrohViewModel", "AI chat replies failed", e)
         _uiState.update {
-          it.copy(chatAiRepliesLoading = false, chatAiRepliesError = e.localizedMessage ?: "Javob yaratishda xatolik.")
+          it.copy(chatAiRepliesLoading = false, chatAiRepliesError = formatAiUserError(e))
         }
       }
     }
@@ -2648,7 +2223,7 @@ class HamrohViewModel(
       } catch (e: Exception) {
         Log.e("HamrohViewModel", "AI profile insights failed", e)
         _uiState.update {
-          it.copy(profileAiLoading = false, profileAiError = e.localizedMessage ?: "AI tahlilda xatolik.")
+          it.copy(profileAiLoading = false, profileAiError = formatAiUserError(e))
         }
       }
     }

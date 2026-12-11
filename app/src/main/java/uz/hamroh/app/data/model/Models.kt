@@ -128,6 +128,7 @@ data class ProfileDto(
   val id: String = "",
   @SerialName("full_name") val fullName: String? = null,
   val phone: String? = null,
+  val role: String? = null,
   val language: String? = null,
   @SerialName("driver_status") val driverStatus: String? = null,
   @SerialName("admin_role") val adminRole: String? = null,

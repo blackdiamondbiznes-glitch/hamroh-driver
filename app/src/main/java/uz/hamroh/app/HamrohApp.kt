@@ -42,7 +42,6 @@ import uz.hamroh.app.ui.components.HamrohToastBanner
 import uz.hamroh.app.ui.components.HamrohTopHeader
 import uz.hamroh.app.ui.components.OfflineBanner
 import uz.hamroh.app.ui.modals.HamrohModalsHost
-import uz.hamroh.app.ui.screens.AdminShell
 import uz.hamroh.app.ui.screens.AuthScreen
 import uz.hamroh.app.ui.screens.HomeScreen
 import uz.hamroh.app.ui.screens.MessagesScreen
@@ -74,19 +73,6 @@ fun HamrohApp(
           AuthScreen(
             state = state,
             viewModel = viewModel,
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-          )
-        }
-      }
-      state.adminRole.isAdmin -> {
-        Scaffold(
-          containerColor = MaterialTheme.colorScheme.background,
-          contentWindowInsets = WindowInsets.safeDrawing,
-        ) { innerPadding ->
-          AdminShell(
-            state = state,
-            viewModel = viewModel,
-            isDesktop = isDesktop,
             modifier = Modifier.fillMaxSize().padding(innerPadding),
           )
         }
@@ -186,7 +172,7 @@ fun HamrohApp(
       modifier =
         Modifier
           .align(Alignment.BottomCenter)
-          .padding(bottom = if (state.isAuthenticated && !state.adminRole.isAdmin && !isDesktop) 94.dp else 28.dp),
+          .padding(bottom = if (state.isAuthenticated && !isDesktop) 94.dp else 28.dp),
     )
   }
 }

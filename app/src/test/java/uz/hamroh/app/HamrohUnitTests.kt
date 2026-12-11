@@ -1,16 +1,26 @@
 package uz.hamroh.app
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uz.hamroh.app.ai.AiFallbackExecutor
+import uz.hamroh.app.ai.AiModelCaller
+import uz.hamroh.app.ai.AiServiceException
+import uz.hamroh.app.ai.DEFAULT_AI_ERROR_UZ
 import uz.hamroh.app.data.HamrohLegalContent
 import uz.hamroh.app.data.HamrohLegalRepository
 import uz.hamroh.app.data.model.BookingDto
 import uz.hamroh.app.data.model.GeoDistrictDto
 import uz.hamroh.app.data.model.MessageDto
 import uz.hamroh.app.data.model.NotificationItem as RemoteNotificationItem
+import uz.hamroh.app.data.model.ProfileDto
 import uz.hamroh.app.data.model.PublicProfileDto
 import uz.hamroh.app.data.model.TripDto
 import uz.hamroh.app.data.model.toUi
@@ -373,5 +383,161 @@ class HamrohUnitTests {
     assertEquals(ThemePreference.SYSTEM, ThemePreference.fromCode("unknown"))
     assertEquals(ThemePreference.LIGHT, ThemePreference.fromCode("light"))
     assertEquals(ThemePreference.DARK, ThemePreference.fromCode("DARK"))
+  }
+
+  @Test
+  fun roleCheck_allowsOnlyDriverProfilesAndRejectsPassengerAdminNull() {
+    assertTrue(
+      uz.hamroh.app.viewmodel.isAllowedDriverProfile(
+        ProfileDto(id = "d1", fullName = "Ali", phone = "+998901112233", role = "driver", adminRole = null)
+      )
+    )
+    assertTrue(
+      uz.hamroh.app.viewmodel.isAllowedDriverProfile(
+        ProfileDto(id = "d2", fullName = "Vali", phone = "+998901112234", role = " DRIVER ", adminRole = "none")
+      )
+    )
+    assertFalse(
+      uz.hamroh.app.viewmodel.isAllowedDriverProfile(
+        ProfileDto(id = "p1", fullName = "Pas", phone = "+998901112235", role = "passenger", adminRole = null)
+      )
+    )
+    assertFalse(
+      uz.hamroh.app.viewmodel.isAllowedDriverProfile(
+        ProfileDto(id = "a1", fullName = "Adm", phone = "+998901112236", role = "admin", adminRole = "super_admin")
+      )
+    )
+    assertFalse(
+      uz.hamroh.app.viewmodel.isAllowedDriverProfile(
+        ProfileDto(id = "a2", fullName = "Mod", phone = "+998901112237", role = "driver", adminRole = "moderator")
+      )
+    )
+    assertFalse(
+      uz.hamroh.app.viewmodel.isAllowedDriverProfile(
+        ProfileDto(id = "n1", fullName = "NoRole", phone = "+998901112238", role = null)
+      )
+    )
+    assertFalse(uz.hamroh.app.viewmodel.isAllowedDriverProfile(null))
+  }
+
+  @Test
+  fun aiFallbackExecutor_retriesFlashLiteStreamThenUnaryAndSurfacesShortUzbekError() = runBlocking {
+    val executor =
+      AiFallbackExecutor(
+        primaryTimeoutMs = 1_000L,
+        fallbackStreamTimeoutMs = 1_000L,
+        fallbackUnaryTimeoutMs = 1_000L,
+        logWarning = { _, _ -> },
+        logError = { _, _ -> },
+      )
+
+    // 1. Primary stream succeeds -> fallback is never called
+    var fallbackTouched = false
+    val primarySuccess =
+      object : AiModelCaller {
+        override fun stream(prompt: String): Flow<String> = flowOf("Salom ", "haydovchi")
+        override suspend fun generate(prompt: String): String = error("Should not call unary")
+      }
+    val untouchedFallback =
+      object : AiModelCaller {
+        override fun stream(prompt: String): Flow<String> = flow {
+          fallbackTouched = true
+          emit("unexpected")
+        }
+        override suspend fun generate(prompt: String): String {
+          fallbackTouched = true
+          return "unexpected"
+        }
+      }
+    val deltas1 = mutableListOf<String>()
+    val res1 = executor.execute(primarySuccess, untouchedFallback, "test") { deltas1 += it }
+    assertEquals("Salom haydovchi", res1)
+    assertEquals(listOf("Salom ", "Salom haydovchi"), deltas1)
+    assertFalse(fallbackTouched)
+
+    // 2. Primary HTTP 400 / streaming failure -> fallback stream (gemini-3.5-flash-lite) succeeds
+    val failingPrimary =
+      object : AiModelCaller {
+        override fun stream(prompt: String): Flow<String> = flow {
+          throw IllegalStateException("HTTP 400: generateContentStream unsupported for model")
+        }
+        override suspend fun generate(prompt: String): String = error("unused")
+      }
+    var unaryCalled2 = false
+    val streamingFallback =
+      object : AiModelCaller {
+        override fun stream(prompt: String): Flow<String> = flowOf("Zaxira ", "oqim")
+        override suspend fun generate(prompt: String): String {
+          unaryCalled2 = true
+          return "unary"
+        }
+      }
+    val res2 = executor.execute(failingPrimary, streamingFallback, "test")
+    assertEquals("Zaxira oqim", res2)
+    assertFalse(unaryCalled2)
+
+    // 3. Both streams fail -> unary generateContent succeeds and emits delta
+    val unaryOnlyFallback =
+      object : AiModelCaller {
+        override fun stream(prompt: String): Flow<String> = flow {
+          throw RuntimeException("Streaming failed 404 model not found")
+        }
+        override suspend fun generate(prompt: String): String = "Oddiy javob"
+      }
+    val deltas3 = mutableListOf<String>()
+    val res3 = executor.execute(failingPrimary, unaryOnlyFallback, "test") { deltas3 += it }
+    assertEquals("Oddiy javob", res3)
+    assertEquals(listOf("Oddiy javob"), deltas3)
+
+    // 4. All attempts fail -> throws AiServiceException with short Uzbek message
+    val completelyFailingFallback =
+      object : AiModelCaller {
+        override fun stream(prompt: String): Flow<String> = flow { throw RuntimeException("stream fail") }
+        override suspend fun generate(prompt: String): String = throw RuntimeException("unary fail")
+      }
+    var caught: AiServiceException? = null
+    try {
+      executor.execute(failingPrimary, completelyFailingFallback, "test")
+    } catch (e: AiServiceException) {
+      caught = e
+    }
+    assertEquals(DEFAULT_AI_ERROR_UZ, caught?.message)
+
+    // 5. Coroutine cancellation propagates immediately without falling back
+    var cancelFallbackCalled = false
+    val cancellingPrimary =
+      object : AiModelCaller {
+        override fun stream(prompt: String): Flow<String> = flow { throw CancellationException("cancelled") }
+        override suspend fun generate(prompt: String): String = ""
+      }
+    val spyFallback =
+      object : AiModelCaller {
+        override fun stream(prompt: String): Flow<String> = flow {
+          cancelFallbackCalled = true
+          emit("no")
+        }
+        override suspend fun generate(prompt: String): String {
+          cancelFallbackCalled = true
+          return "no"
+        }
+      }
+    var cancelled = false
+    try {
+      executor.execute(cancellingPrimary, spyFallback, "test")
+    } catch (_: CancellationException) {
+      cancelled = true
+    }
+    assertTrue(cancelled)
+    assertFalse(cancelFallbackCalled)
+
+    // Technical error strings are mapped to short Uzbek fallback for users
+    assertEquals(
+      DEFAULT_AI_ERROR_UZ,
+      uz.hamroh.app.viewmodel.formatAiUserError(RuntimeException("HTTP 400 Bad Request from Gemini backend")),
+    )
+    assertEquals(
+      "App Check xatosi",
+      uz.hamroh.app.viewmodel.formatAiUserError(IllegalStateException("App Check xatosi")),
+    )
   }
 }

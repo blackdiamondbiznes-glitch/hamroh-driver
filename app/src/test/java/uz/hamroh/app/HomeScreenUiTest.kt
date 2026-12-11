@@ -39,12 +39,8 @@ import org.robolectric.annotation.Config
 import uz.hamroh.app.ai.DriverAiDataSource
 import uz.hamroh.app.ai.RequestPriorityHighlight
 import uz.hamroh.app.ai.WizardAiSuggestion
-import uz.hamroh.app.data.model.AdminDashboardDto
-import uz.hamroh.app.data.model.AdminLogDto
-import uz.hamroh.app.data.model.AdminRowDto
 import uz.hamroh.app.data.model.BookingConfirmationStateDto
 import uz.hamroh.app.data.model.BookingDto
-import uz.hamroh.app.data.model.ComplaintDto
 import uz.hamroh.app.data.model.DriverVerificationDto
 import uz.hamroh.app.data.model.GeoDistrictDto
 import uz.hamroh.app.data.model.MessageDto
@@ -61,12 +57,9 @@ import uz.hamroh.app.domain.Format
 import uz.hamroh.app.domain.ListingAnswers
 import uz.hamroh.app.model.AcceptanceKind
 import uz.hamroh.app.model.AcceptanceMethod
-import uz.hamroh.app.model.AdminPeriod
 import uz.hamroh.app.model.AppLanguage
 import uz.hamroh.app.model.AuthMode
 import uz.hamroh.app.model.LegalAcceptanceRecord
-import uz.hamroh.app.model.LegalAuditEntry
-import uz.hamroh.app.model.LegalDocType
 import uz.hamroh.app.model.LegalDocumentVersion
 import uz.hamroh.app.model.PassengerRequestItem
 import uz.hamroh.app.model.ThemePreference
@@ -421,14 +414,14 @@ private class UiTestDataSource(
       AuthSessionResult(
         userId = "u_1",
         accessToken = "tok",
-        profile = ProfileDto(id = "u_1", fullName = "Haydovchi", phone = "+998$phoneDigits9", driverStatus = driverStatus, carInfo = "Cobalt"),
+        profile = ProfileDto(id = "u_1", fullName = "Haydovchi", phone = "+998$phoneDigits9", role = "driver", driverStatus = driverStatus, carInfo = "Cobalt"),
         wallet = WalletDto(userId = "u_1", bonusBalance = bonusBalance, debtBalance = 0),
       )
     )
   override suspend fun restoreSession(): RepoResult<AuthSessionResult?> = RepoResult.Ok(null)
   override suspend fun signOut() = Unit
   override suspend fun fetchMyProfile(userId: String): ProfileDto =
-    ProfileDto(id = userId, fullName = "Haydovchi", phone = "+998901112233", driverStatus = driverStatus, carInfo = "Cobalt")
+    ProfileDto(id = userId, fullName = "Haydovchi", phone = "+998901112233", role = "driver", driverStatus = driverStatus, carInfo = "Cobalt")
   override suspend fun fetchWallet(userId: String): WalletDto = WalletDto(userId = userId, bonusBalance = bonusBalance, debtBalance = 0)
   override suspend fun fetchGeoDistricts(): List<GeoDistrictDto> =
     listOf(
@@ -482,23 +475,4 @@ private class UiTestDataSource(
   override suspend fun setLocalOptionalConsent(userId: String, granted: Boolean) = Unit
   override suspend fun getLocalAcceptedLegalVersion(userId: String): String? = null
   override suspend fun setLocalAcceptedLegalVersion(userId: String, version: String) = Unit
-  override suspend fun fetchLegalAuditLogsOrNull(): List<LegalAuditEntry>? = null
-  override suspend fun adminCreateLegalDraftOrNull(type: LegalDocType, version: String, operatorName: String, effectiveDateLabel: String, requiresReacceptance: Boolean, taxId: String, legalAddress: String, email: String, supportChannel: String, domain: String) = null
-  override suspend fun adminMarkLegalReviewedOrNull(documentId: String) = null
-  override suspend fun adminActivateLegalOrNull(documentId: String) = null
-  override suspend fun fetchAdminDashboard(period: AdminPeriod): AdminDashboardDto? = null
-  override suspend fun fetchAdminVerifications(): List<DriverVerificationDto> = emptyList()
-  override suspend fun adminReviewVerification(verificationId: String, approve: Boolean, reason: String): RepoResult<Unit> = RepoResult.Ok(Unit)
-  override suspend fun fetchAdminUsers(): List<AdminRowDto> = emptyList()
-  override suspend fun adminSetUserStatus(userId: String, status: String): RepoResult<Unit> = RepoResult.Ok(Unit)
-  override suspend fun fetchAdminDrivers(): List<AdminRowDto> = emptyList()
-  override suspend fun fetchAdminListings(): List<AdminRowDto> = emptyList()
-  override suspend fun fetchAdminBookings(): List<BookingDto> = emptyList()
-  override suspend fun fetchAdminFinanceRows(): List<AdminRowDto> = emptyList()
-  override suspend fun fetchAdminReviews(): List<AdminRowDto> = emptyList()
-  override suspend fun fetchAdminComplaints(): List<ComplaintDto> = emptyList()
-  override suspend fun adminResolveComplaint(complaintId: String, resolution: String): RepoResult<Unit> = RepoResult.Ok(Unit)
-  override suspend fun fetchAdminLogs(): List<AdminLogDto> = emptyList()
-  override suspend fun adminUpdateSetting(key: String, value: String): RepoResult<Unit> = RepoResult.Ok(Unit)
-  override suspend fun adminSendNotification(title: String, body: String, targetUserId: String?): RepoResult<Unit> = RepoResult.Ok(Unit)
 }

@@ -28,17 +28,12 @@ import uz.hamroh.app.data.HamrohLegalRepository
 import uz.hamroh.app.data.local.EncryptedSessionStore
 import uz.hamroh.app.data.local.LocalPrefsStore
 import uz.hamroh.app.data.local.StoredSession
-import uz.hamroh.app.data.model.AdminDashboardDto
-import uz.hamroh.app.data.model.AdminLogDto
-import uz.hamroh.app.data.model.AdminRowDto
 import uz.hamroh.app.data.model.AppSettingDto
 import uz.hamroh.app.data.model.BookingConfirmationStateDto
 import uz.hamroh.app.data.model.BookingDto
-import uz.hamroh.app.data.model.ComplaintDto
 import uz.hamroh.app.data.model.DriverVerificationDto
 import uz.hamroh.app.data.model.GeoDistrictDto
 import uz.hamroh.app.data.model.LegalAcceptanceDto
-import uz.hamroh.app.data.model.LegalAuditDto
 import uz.hamroh.app.data.model.LegalDocumentDto
 import uz.hamroh.app.data.model.MessageDto
 import uz.hamroh.app.data.model.ProfileDto
@@ -52,17 +47,14 @@ import uz.hamroh.app.data.remote.MissingRpcException
 import uz.hamroh.app.data.remote.SupabaseApi
 import uz.hamroh.app.data.remote.SupabaseConfig
 import uz.hamroh.app.data.remote.SupabaseHttpException
-import uz.hamroh.app.domain.AdminRole
 import uz.hamroh.app.domain.AuthHelpers
 import uz.hamroh.app.domain.ListingAnswers
 import uz.hamroh.app.model.AcceptanceKind
 import uz.hamroh.app.model.AcceptanceMethod
-import uz.hamroh.app.model.AdminPeriod
 import uz.hamroh.app.model.AppLanguage
 import uz.hamroh.app.model.AuthErrorCode
 import uz.hamroh.app.model.DriverDashboardSnapshot
 import uz.hamroh.app.model.LegalAcceptanceRecord
-import uz.hamroh.app.model.LegalAuditEntry
 import uz.hamroh.app.model.LegalDocType
 import uz.hamroh.app.model.LegalDocumentVersion
 import uz.hamroh.app.model.ThemePreference
@@ -267,60 +259,6 @@ interface HamrohDataSource {
   suspend fun getLocalAcceptedLegalVersion(userId: String): String?
 
   suspend fun setLocalAcceptedLegalVersion(userId: String, version: String)
-
-  suspend fun fetchLegalAuditLogsOrNull(): List<LegalAuditEntry>?
-
-  suspend fun adminCreateLegalDraftOrNull(
-    type: LegalDocType,
-    version: String,
-    operatorName: String,
-    effectiveDateLabel: String,
-    requiresReacceptance: Boolean,
-    taxId: String,
-    legalAddress: String,
-    email: String,
-    supportChannel: String,
-    domain: String,
-  ): RepoResult<LegalDocumentVersion>?
-
-  suspend fun adminMarkLegalReviewedOrNull(documentId: String): RepoResult<Unit>?
-
-  suspend fun adminActivateLegalOrNull(documentId: String): RepoResult<Unit>?
-
-  // Admin
-  suspend fun fetchAdminDashboard(period: AdminPeriod): AdminDashboardDto?
-
-  suspend fun fetchAdminVerifications(): List<DriverVerificationDto>
-
-  suspend fun adminReviewVerification(
-    verificationId: String,
-    approve: Boolean,
-    reason: String,
-  ): RepoResult<Unit>
-
-  suspend fun fetchAdminUsers(): List<AdminRowDto>
-
-  suspend fun adminSetUserStatus(userId: String, status: String): RepoResult<Unit>
-
-  suspend fun fetchAdminDrivers(): List<AdminRowDto>
-
-  suspend fun fetchAdminListings(): List<AdminRowDto>
-
-  suspend fun fetchAdminBookings(): List<BookingDto>
-
-  suspend fun fetchAdminFinanceRows(): List<AdminRowDto>
-
-  suspend fun fetchAdminReviews(): List<AdminRowDto>
-
-  suspend fun fetchAdminComplaints(): List<ComplaintDto>
-
-  suspend fun adminResolveComplaint(complaintId: String, resolution: String): RepoResult<Unit>
-
-  suspend fun fetchAdminLogs(): List<AdminLogDto>
-
-  suspend fun adminUpdateSetting(key: String, value: String): RepoResult<Unit>
-
-  suspend fun adminSendNotification(title: String, body: String, targetUserId: String?): RepoResult<Unit>
 }
 
 class HamrohRepository(
@@ -467,11 +405,12 @@ class HamrohRepository(
             val sess = StoredSession(lt, loginResp.refreshToken.orEmpty(), lUid, exp)
             currentSession = sess
             sessionStore.saveSession(sess)
+            val ensuredProfile = ensureDriverRoleAfterSignUp(lUid, lt)
             return RepoResult.Ok(
               AuthSessionResult(
                 userId = lUid,
                 accessToken = lt,
-                profile = fetchMyProfile(lUid),
+                profile = ensuredProfile,
                 wallet = fetchWallet(lUid),
               )
             )
@@ -482,11 +421,12 @@ class HamrohRepository(
       val sess = StoredSession(token, resp.refreshToken.orEmpty(), uid, exp)
       currentSession = sess
       sessionStore.saveSession(sess)
+      val ensuredProfile = ensureDriverRoleAfterSignUp(uid, token)
       RepoResult.Ok(
         AuthSessionResult(
           userId = uid,
           accessToken = token,
-          profile = fetchMyProfile(uid),
+          profile = ensuredProfile,
           wallet = fetchWallet(uid),
         )
       )
@@ -496,6 +436,21 @@ class HamrohRepository(
     } catch (e: Throwable) {
       RepoResult.Err(e.message ?: "Tarmoq xatoligi", AuthErrorCode.NETWORK_ERROR)
     }
+  }
+
+  private suspend fun ensureDriverRoleAfterSignUp(userId: String, token: String): ProfileDto? {
+    val existing = fetchMyProfile(userId)
+    if (existing?.role?.trim()?.lowercase() == "driver") return existing
+    runCatching {
+      api.restPatch(
+        table = "profiles",
+        query = listOf("id" to "eq.$userId"),
+        body = buildJsonObject { put("role", "driver") },
+        accessToken = token,
+        preferReturn = false,
+      )
+    }
+    return fetchMyProfile(userId) ?: existing
   }
 
   override suspend fun signIn(
@@ -1392,333 +1347,5 @@ class HamrohRepository(
 
   override suspend fun setLocalAcceptedLegalVersion(userId: String, version: String) {
     prefsStore.setLocalAcceptedLegalVersion(userId, version)
-  }
-
-  override suspend fun fetchLegalAuditLogsOrNull(): List<LegalAuditEntry>? {
-    val token = ensureValidAccessToken() ?: return null
-    return try {
-      val raw = api.rpc("admin_legal_audit_logs", accessToken = token)
-      json.decodeFromString<List<LegalAuditDto>>(raw).map { it.toUi() }
-    } catch (_: Throwable) {
-      null
-    }
-  }
-
-  override suspend fun adminCreateLegalDraftOrNull(
-    type: LegalDocType,
-    version: String,
-    operatorName: String,
-    effectiveDateLabel: String,
-    requiresReacceptance: Boolean,
-    taxId: String,
-    legalAddress: String,
-    email: String,
-    supportChannel: String,
-    domain: String,
-  ): RepoResult<LegalDocumentVersion>? {
-    val token = ensureValidAccessToken() ?: return null
-    return try {
-      val raw =
-        api.rpc(
-          fnName = "admin_legal_create_draft",
-          params =
-            buildJsonObject {
-              put("p_type", type.backendKey)
-              put("p_version", version)
-              put("p_operator", operatorName)
-              put("p_effective_date", effectiveDateLabel)
-              put("p_requires_reacceptance", requiresReacceptance)
-              put("p_tax_id", taxId)
-              put("p_legal_address", legalAddress)
-              put("p_email", email)
-              put("p_support_channel", supportChannel)
-              put("p_domain", domain)
-            },
-          accessToken = token,
-        )
-      RepoResult.Ok(json.decodeFromString<LegalDocumentDto>(raw).toUi())
-    } catch (_: MissingRpcException) {
-      null
-    } catch (e: Throwable) {
-      RepoResult.Err(e.message ?: "Huquqiy loyiha saqlanmadi")
-    }
-  }
-
-  override suspend fun adminMarkLegalReviewedOrNull(documentId: String): RepoResult<Unit>? {
-    val token = ensureValidAccessToken() ?: return null
-    return try {
-      api.rpc("admin_legal_mark_reviewed", buildJsonObject { put("p_document_id", documentId) }, token)
-      RepoResult.Ok(Unit)
-    } catch (_: MissingRpcException) {
-      null
-    } catch (e: Throwable) {
-      RepoResult.Err(e.message ?: "Yuridik ko‘rik saqlanmadi")
-    }
-  }
-
-  override suspend fun adminActivateLegalOrNull(documentId: String): RepoResult<Unit>? {
-    val token = ensureValidAccessToken() ?: return null
-    return try {
-      api.rpc("admin_legal_activate", buildJsonObject { put("p_document_id", documentId) }, token)
-      RepoResult.Ok(Unit)
-    } catch (_: MissingRpcException) {
-      null
-    } catch (e: Throwable) {
-      RepoResult.Err(e.message ?: "Faollashtirish amalga oshmadi")
-    }
-  }
-
-  // ---- Admin RPCs ----
-
-  override suspend fun fetchAdminDashboard(period: AdminPeriod): AdminDashboardDto? {
-    val token = ensureValidAccessToken() ?: return null
-    val periodKey =
-      when (period) {
-        AdminPeriod.TODAY -> "today"
-        AdminPeriod.SEVEN_DAYS -> "7d"
-        AdminPeriod.THIRTY_DAYS -> "30d"
-      }
-    return runCatching {
-      val raw = api.rpc("admin_dashboard", buildJsonObject { put("p_period", periodKey) }, token)
-      val el = json.parseToJsonElement(raw)
-      if (el is JsonArray) json.decodeFromJsonElement<AdminDashboardDto>(el.first())
-      else json.decodeFromJsonElement<AdminDashboardDto>(el)
-    }.getOrNull()
-  }
-
-  override suspend fun fetchAdminVerifications(): List<DriverVerificationDto> {
-    val token = ensureValidAccessToken() ?: return emptyList()
-    val raw =
-      runCatching {
-        api.restGet("driver_verifications", listOf("order" to "created_at.desc"), token)
-      }.getOrNull() ?: return emptyList()
-    return runCatching { json.decodeFromString<List<DriverVerificationDto>>(raw) }.getOrDefault(emptyList())
-  }
-
-  override suspend fun adminReviewVerification(
-    verificationId: String,
-    approve: Boolean,
-    reason: String,
-  ): RepoResult<Unit> {
-    val token = ensureValidAccessToken() ?: return RepoResult.Err("Avtorizatsiya talab qilinadi")
-    return try {
-      api.rpc(
-        fnName = "admin_review_verification",
-        params =
-          buildJsonObject {
-            put("p_verification_id", verificationId)
-            put("p_approve", approve)
-            put("p_reason", reason)
-          },
-        accessToken = token,
-      )
-      RepoResult.Ok(Unit)
-    } catch (_: MissingRpcException) {
-      runCatching {
-        api.restPatch(
-          table = "driver_verifications",
-          query = listOf("id" to "eq.$verificationId"),
-          body =
-            buildJsonObject {
-              put("status", if (approve) "approved" else "rejected")
-              if (!approve) put("rejection_reason", reason)
-            },
-          accessToken = token,
-        )
-        RepoResult.Ok(Unit)
-      }.getOrElse { RepoResult.Err(it.message ?: "Saqlanmadi") }
-    } catch (e: Throwable) {
-      RepoResult.Err(e.message ?: "Saqlanmadi")
-    }
-  }
-
-  override suspend fun fetchAdminUsers(): List<AdminRowDto> {
-    val token = ensureValidAccessToken() ?: return emptyList()
-    return runCatching {
-      val raw = api.rpc("admin_user_rows", accessToken = token)
-      json.decodeFromString<List<AdminRowDto>>(raw)
-    }.getOrElse {
-      val rawProfiles =
-        runCatching {
-          api.restGet("profiles", listOf("order" to "created_at.desc", "limit" to "100"), token)
-        }.getOrNull() ?: return emptyList()
-      runCatching {
-        json.decodeFromString<List<ProfileDto>>(rawProfiles).map { p ->
-          AdminRowDto(
-            id = p.id,
-            title = p.fullName ?: "Foydalanuvchi",
-            subtitle = listOfNotNull(p.phone, p.adminRole?.let { "Rol: $it" }).joinToString(" · "),
-            status = p.status ?: "active",
-            userId = p.id,
-            rawStatus = p.status ?: "active",
-          )
-        }
-      }.getOrDefault(emptyList())
-    }
-  }
-
-  override suspend fun adminSetUserStatus(userId: String, status: String): RepoResult<Unit> {
-    val token = ensureValidAccessToken() ?: return RepoResult.Err("Avtorizatsiya talab qilinadi")
-    return try {
-      api.rpc(
-        fnName = "admin_set_user_status",
-        params =
-          buildJsonObject {
-            put("p_user_id", userId)
-            put("p_status", status)
-          },
-        accessToken = token,
-      )
-      RepoResult.Ok(Unit)
-    } catch (_: MissingRpcException) {
-      runCatching {
-        api.restPatch(
-          table = "profiles",
-          query = listOf("id" to "eq.$userId"),
-          body = buildJsonObject { put("status", status) },
-          accessToken = token,
-        )
-        RepoResult.Ok(Unit)
-      }.getOrElse { RepoResult.Err(it.message ?: "Status yangilanmadi") }
-    } catch (e: Throwable) {
-      RepoResult.Err(e.message ?: "Status yangilanmadi")
-    }
-  }
-
-  override suspend fun fetchAdminDrivers(): List<AdminRowDto> {
-    val token = ensureValidAccessToken() ?: return emptyList()
-    return runCatching {
-      val raw = api.rpc("admin_driver_rows", accessToken = token)
-      json.decodeFromString<List<AdminRowDto>>(raw)
-    }.getOrDefault(emptyList())
-  }
-
-  override suspend fun fetchAdminListings(): List<AdminRowDto> {
-    val token = ensureValidAccessToken() ?: return emptyList()
-    return runCatching {
-      val raw = api.rpc("admin_listing_rows", accessToken = token)
-      json.decodeFromString<List<AdminRowDto>>(raw)
-    }.getOrDefault(emptyList())
-  }
-
-  override suspend fun fetchAdminBookings(): List<BookingDto> {
-    val token = ensureValidAccessToken() ?: return emptyList()
-    val raw =
-      runCatching {
-        api.restGet("bookings", listOf("order" to "created_at.desc", "limit" to "100"), token)
-      }.getOrNull() ?: return emptyList()
-    return runCatching { json.decodeFromString<List<BookingDto>>(raw) }.getOrDefault(emptyList())
-  }
-
-  override suspend fun fetchAdminFinanceRows(): List<AdminRowDto> {
-    val token = ensureValidAccessToken() ?: return emptyList()
-    return runCatching {
-      val raw = api.rpc("admin_finance_rows", accessToken = token)
-      json.decodeFromString<List<AdminRowDto>>(raw)
-    }.getOrDefault(emptyList())
-  }
-
-  override suspend fun fetchAdminReviews(): List<AdminRowDto> {
-    val token = ensureValidAccessToken() ?: return emptyList()
-    return runCatching {
-      val raw = api.rpc("admin_review_rows", accessToken = token)
-      json.decodeFromString<List<AdminRowDto>>(raw)
-    }.getOrDefault(emptyList())
-  }
-
-  override suspend fun fetchAdminComplaints(): List<ComplaintDto> {
-    val token = ensureValidAccessToken() ?: return emptyList()
-    val raw =
-      runCatching {
-        api.restGet("complaints", listOf("order" to "created_at.desc", "limit" to "100"), token)
-      }.getOrNull() ?: return emptyList()
-    return runCatching { json.decodeFromString<List<ComplaintDto>>(raw) }.getOrDefault(emptyList())
-  }
-
-  override suspend fun adminResolveComplaint(complaintId: String, resolution: String): RepoResult<Unit> {
-    val token = ensureValidAccessToken() ?: return RepoResult.Err("Avtorizatsiya talab qilinadi")
-    return try {
-      api.rpc(
-        fnName = "admin_resolve_complaint",
-        params =
-          buildJsonObject {
-            put("p_complaint_id", complaintId)
-            put("p_resolution", resolution)
-          },
-        accessToken = token,
-      )
-      RepoResult.Ok(Unit)
-    } catch (_: MissingRpcException) {
-      runCatching {
-        api.restPatch(
-          table = "complaints",
-          query = listOf("id" to "eq.$complaintId"),
-          body = buildJsonObject { put("status", "resolved") },
-          accessToken = token,
-        )
-        RepoResult.Ok(Unit)
-      }.getOrElse { RepoResult.Err(it.message ?: "Hal qilinmadi") }
-    } catch (e: Throwable) {
-      RepoResult.Err(e.message ?: "Hal qilinmadi")
-    }
-  }
-
-  override suspend fun fetchAdminLogs(): List<AdminLogDto> {
-    val token = ensureValidAccessToken() ?: return emptyList()
-    return runCatching {
-      val raw = api.rpc("admin_logs", accessToken = token)
-      json.decodeFromString<List<AdminLogDto>>(raw)
-    }.getOrDefault(emptyList())
-  }
-
-  override suspend fun adminUpdateSetting(key: String, value: String): RepoResult<Unit> {
-    val token = ensureValidAccessToken() ?: return RepoResult.Err("Avtorizatsiya talab qilinadi")
-    return try {
-      api.rpc(
-        fnName = "admin_update_setting",
-        params =
-          buildJsonObject {
-            put("p_key", key)
-            put("p_value", value)
-          },
-        accessToken = token,
-      )
-      RepoResult.Ok(Unit)
-    } catch (_: MissingRpcException) {
-      runCatching {
-        api.restPatch(
-          table = "app_settings",
-          query = listOf("key" to "eq.$key"),
-          body = buildJsonObject { put("value", value) },
-          accessToken = token,
-        )
-        RepoResult.Ok(Unit)
-      }.getOrElse { RepoResult.Err(it.message ?: "Sozlama saqlanmadi") }
-    } catch (e: Throwable) {
-      RepoResult.Err(e.message ?: "Sozlama saqlanmadi")
-    }
-  }
-
-  override suspend fun adminSendNotification(
-    title: String,
-    body: String,
-    targetUserId: String?,
-  ): RepoResult<Unit> {
-    val token = ensureValidAccessToken() ?: return RepoResult.Err("Avtorizatsiya talab qilinadi")
-    return try {
-      api.rpc(
-        fnName = "admin_send_notification",
-        params =
-          buildJsonObject {
-            put("p_title", title)
-            put("p_body", body)
-            if (targetUserId != null) put("p_user_id", targetUserId) else put("p_user_id", JsonNull)
-          },
-        accessToken = token,
-      )
-      RepoResult.Ok(Unit)
-    } catch (e: Throwable) {
-      RepoResult.Err(e.message ?: "Bildirishnoma yuborilmadi")
-    }
   }
 }

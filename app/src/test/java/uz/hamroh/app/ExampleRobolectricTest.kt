@@ -28,12 +28,8 @@ import uz.hamroh.app.ai.DriverAiDataSource
 import uz.hamroh.app.ai.RequestPriorityHighlight
 import uz.hamroh.app.ai.WizardAiSuggestion
 import uz.hamroh.app.data.local.LocalPrefsStore
-import uz.hamroh.app.data.model.AdminDashboardDto
-import uz.hamroh.app.data.model.AdminLogDto
-import uz.hamroh.app.data.model.AdminRowDto
 import uz.hamroh.app.data.model.BookingConfirmationStateDto
 import uz.hamroh.app.data.model.BookingDto
-import uz.hamroh.app.data.model.ComplaintDto
 import uz.hamroh.app.data.model.DriverVerificationDto
 import uz.hamroh.app.data.model.GeoDistrictDto
 import uz.hamroh.app.data.model.MessageDto
@@ -46,20 +42,17 @@ import uz.hamroh.app.data.model.WalletDto
 import uz.hamroh.app.data.repository.AuthSessionResult
 import uz.hamroh.app.data.repository.HamrohDataSource
 import uz.hamroh.app.data.repository.RepoResult
-import uz.hamroh.app.domain.AdminRole
 import uz.hamroh.app.domain.Format
 import uz.hamroh.app.domain.ListingAnswers
 import uz.hamroh.app.model.AcceptanceKind
 import uz.hamroh.app.model.AcceptanceMethod
-import uz.hamroh.app.model.AdminPeriod
 import uz.hamroh.app.model.AppLanguage
 import uz.hamroh.app.model.AppMode
+import uz.hamroh.app.model.AuthErrorCode
 import uz.hamroh.app.model.AuthMode
 import uz.hamroh.app.model.DriverDashboardSnapshot
 import uz.hamroh.app.model.DriverVerifState
 import uz.hamroh.app.model.LegalAcceptanceRecord
-import uz.hamroh.app.model.LegalAuditEntry
-import uz.hamroh.app.model.LegalDocType
 import uz.hamroh.app.model.LegalDocumentVersion
 import uz.hamroh.app.model.PassengerRequestItem
 import uz.hamroh.app.model.ThemePreference
@@ -86,12 +79,12 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun appIdentityAndSignIn_locksDriverModeAndLoadsAdminDashboard() = runTest {
+  fun appIdentityAndSignIn_locksDriverModeForDriverProfiles() = runTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     assertEquals("Hamroh Driver", context.getString(R.string.app_name))
     assertEquals("uz.hamroh.driver", BuildConfig.APPLICATION_ID)
 
-    val fakeRepo = FakeHamrohDataSource(adminRole = "finance")
+    val fakeRepo = FakeHamrohDataSource(role = "driver", adminRole = null)
     val vm = HamrohViewModel(fakeRepo)
     advanceUntilIdle()
 
@@ -108,8 +101,62 @@ class ExampleRobolectricTest {
 
     assertTrue(vm.uiState.value.isAuthenticated)
     assertEquals(AppMode.DRIVER, vm.uiState.value.mode)
-    assertEquals(AdminRole.FINANCE, vm.uiState.value.adminRole)
-    assertEquals(12, vm.uiState.value.adminDashboard?.trips)
+    assertEquals(0, fakeRepo.signOutCount)
+  }
+
+  @Test
+  fun roleCheckAtLoginAndRestore_rejectsPassengerAndAdminWithUzbekMessageAndSignsOut() = runTest {
+    val passengerRepo = FakeHamrohDataSource(role = "passenger", adminRole = null)
+    val passengerVm = HamrohViewModel(passengerRepo)
+    advanceUntilIdle()
+
+    passengerVm.switchAuthMode(AuthMode.LOGIN)
+    passengerVm.updateAuthPhone("901112233")
+    passengerVm.updateAuthPassword("secret123")
+    passengerVm.submitAuth()
+    advanceUntilIdle()
+
+    assertFalse(passengerVm.uiState.value.isAuthenticated)
+    assertEquals(1, passengerRepo.signOutCount)
+    assertEquals(AuthErrorCode.DRIVER_ROLE_REQUIRED, passengerVm.uiState.value.authErrorCode)
+    assertEquals(
+      "Bu ilova faqat haydovchilar uchun. Yo'lovchilar Hamroh Go ilovasidan foydalansin.",
+      passengerVm.uiState.value.authError,
+    )
+
+    val adminRepo = FakeHamrohDataSource(role = "admin", adminRole = "super_admin")
+    adminRepo.restoredSession =
+      AuthSessionResult(
+        userId = "u_admin",
+        accessToken = "tok",
+        profile = ProfileDto(id = "u_admin", fullName = "Admin", phone = "+998901112233", role = "admin", adminRole = "super_admin"),
+        wallet = WalletDto(userId = "u_admin"),
+      )
+    val adminVm = HamrohViewModel(adminRepo)
+    advanceUntilIdle()
+
+    assertFalse(adminVm.uiState.value.isAuthenticated)
+    assertEquals(1, adminRepo.signOutCount)
+    assertEquals(AuthErrorCode.DRIVER_ROLE_REQUIRED, adminVm.uiState.value.authErrorCode)
+  }
+
+  @Test
+  fun signUp_registersNewUserAsDriver() = runTest {
+    val fakeRepo = FakeHamrohDataSource(role = "driver", adminRole = null)
+    val vm = HamrohViewModel(fakeRepo)
+    advanceUntilIdle()
+
+    vm.switchAuthMode(AuthMode.REGISTER)
+    vm.updateAuthName("Yangi Haydovchi")
+    vm.updateAuthPhone("901112233")
+    vm.updateAuthPassword("secret123")
+    vm.toggleAuthTermsAccepted()
+    vm.submitAuth()
+    advanceUntilIdle()
+
+    assertTrue(vm.uiState.value.isAuthenticated)
+    assertEquals("driver", fakeRepo.signUpRoleRecorded)
+    assertEquals(0, fakeRepo.signOutCount)
   }
 
   @Test
@@ -636,6 +683,7 @@ private class FakeDriverAiDataSource : DriverAiDataSource {
 
 private class FakeHamrohDataSource(
   private val adminRole: String?,
+  var role: String? = "driver",
   var driverStatus: String? = null,
   var debtBalance: Int = 0,
   var systemDark: Boolean = false,
@@ -653,6 +701,9 @@ private class FakeHamrohDataSource(
   var lastStartedBookingId: String? = null
   var lastCompletedBookingId: String? = null
   var savedSnapshot: DriverDashboardSnapshot? = null
+  var restoredSession: AuthSessionResult? = null
+  var signOutCount: Int = 0
+  var signUpRoleRecorded: String? = null
 
   override fun isServerConfigured(): Boolean = true
   override fun observeOnline(): Flow<Boolean> = flowOf(true)
@@ -684,30 +735,34 @@ private class FakeHamrohDataSource(
     savedSnapshot = snapshot
   }
 
-  override suspend fun signUp(phoneDigits9: String, password: String, fullName: String): RepoResult<AuthSessionResult> =
-    RepoResult.Ok(
+  override suspend fun signUp(phoneDigits9: String, password: String, fullName: String): RepoResult<AuthSessionResult> {
+    signUpRoleRecorded = "driver"
+    return RepoResult.Ok(
       AuthSessionResult(
         userId = "u_1",
         accessToken = "tok",
-        profile = ProfileDto(id = "u_1", fullName = fullName, phone = "+998$phoneDigits9", adminRole = adminRole, driverStatus = driverStatus),
+        profile = ProfileDto(id = "u_1", fullName = fullName, phone = "+998$phoneDigits9", role = "driver", adminRole = adminRole, driverStatus = driverStatus),
         wallet = WalletDto(userId = "u_1", bonusBalance = 25000, debtBalance = debtBalance),
       )
     )
+  }
 
   override suspend fun signIn(phoneDigits9: String, password: String): RepoResult<AuthSessionResult> =
     RepoResult.Ok(
       AuthSessionResult(
         userId = "u_1",
         accessToken = "tok",
-        profile = ProfileDto(id = "u_1", fullName = "Haydovchi User", phone = "+998$phoneDigits9", adminRole = adminRole, driverStatus = driverStatus, carInfo = "Chevrolet Cobalt"),
+        profile = ProfileDto(id = "u_1", fullName = "Haydovchi User", phone = "+998$phoneDigits9", role = role, adminRole = adminRole, driverStatus = driverStatus, carInfo = "Chevrolet Cobalt"),
         wallet = WalletDto(userId = "u_1", bonusBalance = 25000, debtBalance = debtBalance),
       )
     )
 
-  override suspend fun restoreSession(): RepoResult<AuthSessionResult?> = RepoResult.Ok(null)
-  override suspend fun signOut() = Unit
+  override suspend fun restoreSession(): RepoResult<AuthSessionResult?> = RepoResult.Ok(restoredSession)
+  override suspend fun signOut() {
+    signOutCount++
+  }
   override suspend fun fetchMyProfile(userId: String): ProfileDto? =
-    ProfileDto(id = userId, fullName = "Haydovchi User", phone = "+998901112233", adminRole = adminRole, driverStatus = driverStatus, carInfo = "Chevrolet Cobalt")
+    ProfileDto(id = userId, fullName = "Haydovchi User", phone = "+998901112233", role = role, adminRole = adminRole, driverStatus = driverStatus, carInfo = "Chevrolet Cobalt")
   override suspend fun fetchWallet(userId: String): WalletDto? =
     WalletDto(userId = userId, bonusBalance = 25000, debtBalance = debtBalance)
   override suspend fun fetchGeoDistricts(): List<GeoDistrictDto> =
@@ -861,35 +916,4 @@ private class FakeHamrohDataSource(
   override suspend fun setLocalOptionalConsent(userId: String, granted: Boolean) = Unit
   override suspend fun getLocalAcceptedLegalVersion(userId: String): String? = null
   override suspend fun setLocalAcceptedLegalVersion(userId: String, version: String) = Unit
-  override suspend fun fetchLegalAuditLogsOrNull(): List<LegalAuditEntry>? = null
-  override suspend fun adminCreateLegalDraftOrNull(
-    type: LegalDocType,
-    version: String,
-    operatorName: String,
-    effectiveDateLabel: String,
-    requiresReacceptance: Boolean,
-    taxId: String,
-    legalAddress: String,
-    email: String,
-    supportChannel: String,
-    domain: String,
-  ) = null
-  override suspend fun adminMarkLegalReviewedOrNull(documentId: String) = null
-  override suspend fun adminActivateLegalOrNull(documentId: String) = null
-  override suspend fun fetchAdminDashboard(period: AdminPeriod): AdminDashboardDto? =
-    AdminDashboardDto(trips = 12, grossSum = 720000, commissionSum = 54000, bonusSum = 45000)
-  override suspend fun fetchAdminVerifications(): List<DriverVerificationDto> = emptyList()
-  override suspend fun adminReviewVerification(verificationId: String, approve: Boolean, reason: String): RepoResult<Unit> = RepoResult.Ok(Unit)
-  override suspend fun fetchAdminUsers(): List<AdminRowDto> = emptyList()
-  override suspend fun adminSetUserStatus(userId: String, status: String): RepoResult<Unit> = RepoResult.Ok(Unit)
-  override suspend fun fetchAdminDrivers(): List<AdminRowDto> = emptyList()
-  override suspend fun fetchAdminListings(): List<AdminRowDto> = emptyList()
-  override suspend fun fetchAdminBookings(): List<BookingDto> = emptyList()
-  override suspend fun fetchAdminFinanceRows(): List<AdminRowDto> = emptyList()
-  override suspend fun fetchAdminReviews(): List<AdminRowDto> = emptyList()
-  override suspend fun fetchAdminComplaints(): List<ComplaintDto> = emptyList()
-  override suspend fun adminResolveComplaint(complaintId: String, resolution: String): RepoResult<Unit> = RepoResult.Ok(Unit)
-  override suspend fun fetchAdminLogs(): List<AdminLogDto> = emptyList()
-  override suspend fun adminUpdateSetting(key: String, value: String): RepoResult<Unit> = RepoResult.Ok(Unit)
-  override suspend fun adminSendNotification(title: String, body: String, targetUserId: String?): RepoResult<Unit> = RepoResult.Ok(Unit)
 }

@@ -68,6 +68,7 @@ enum class AuthErrorCode {
   INVALID_CREDENTIALS,
   ALREADY_REGISTERED,
   TERMS_NOT_ACCEPTED,
+  DRIVER_ROLE_REQUIRED,
   NETWORK_ERROR,
 }
 
@@ -406,6 +407,7 @@ data class AuthStrings(
   val errInvalidCredentials: String,
   val errAlreadyRegistered: String,
   val errTermsRequired: String,
+  val errDriverOnly: String,
   val errNetwork: String,
   val defaultNewUserName: String,
   val accountCreatedToast: String,
@@ -420,6 +422,7 @@ data class AuthStrings(
       AuthErrorCode.INVALID_CREDENTIALS -> errInvalidCredentials
       AuthErrorCode.ALREADY_REGISTERED -> errAlreadyRegistered
       AuthErrorCode.TERMS_NOT_ACCEPTED -> errTermsRequired
+      AuthErrorCode.DRIVER_ROLE_REQUIRED -> errDriverOnly
       AuthErrorCode.NETWORK_ERROR -> errNetwork
     }
 }
@@ -464,6 +467,7 @@ fun authStrings(language: AppLanguage): AuthStrings =
         errInvalidCredentials = "Raqam yoki parol noto‘g‘ri.",
         errAlreadyRegistered = "Bu raqam allaqachon ro‘yxatdan o‘tgan. Kirish rejimiga o‘ting.",
         errTermsRequired = "Ro‘yxatdan o‘tish uchun Foydalanish qoidalari bilan tanishib, rozilik belgisini qo‘yishingiz shart.",
+        errDriverOnly = "Bu ilova faqat haydovchilar uchun. Yo'lovchilar Hamroh Go ilovasidan foydalansin.",
         errNetwork = "Server bilan ulanishda xatolik yuz berdi. Internetni tekshirib qayta urining.",
         defaultNewUserName = "Yangi Foydalanuvchi",
         accountCreatedToast = "Hisob yaratildi!",
@@ -509,6 +513,7 @@ fun authStrings(language: AppLanguage): AuthStrings =
         errInvalidCredentials = "Неверный номер телефона или пароль.",
         errAlreadyRegistered = "Этот номер уже зарегистрирован. Перейдите во вкладку «Вход».",
         errTermsRequired = "Для регистрации необходимо ознакомиться и отметить согласие с Правилами использования.",
+        errDriverOnly = "Это приложение только для водителей. Пассажирам следует использовать приложение Hamroh Go.",
         errNetwork = "Ошибка соединения с сервером. Проверьте интернет и повторите попытку.",
         defaultNewUserName = "Новый пользователь",
         accountCreatedToast = "Аккаунт создан!",
@@ -554,6 +559,7 @@ fun authStrings(language: AppLanguage): AuthStrings =
         errInvalidCredentials = "Nomer yamasa parol qáte.",
         errAlreadyRegistered = "Bul nomer álleqashan dizimnen ótken. Kiriw bólimine ótiń.",
         errTermsRequired = "Dizimnen ótiw ushın Paydalanıw qaǵıydaları menen tanısıp, kelisim belgisin qoyıwıńız kerek.",
+        errDriverOnly = "Bul qosımsha tek aydawshılar ushın. Jolawshılar Hamroh Go qosımshasınan paydalansın.",
         errNetwork = "Server menen baylanısta qátelik júz berdi. Internetti tekserip qayta urınıń.",
         defaultNewUserName = "Jańa paydalanıwshı",
         accountCreatedToast = "Esap jaratıldı!",
