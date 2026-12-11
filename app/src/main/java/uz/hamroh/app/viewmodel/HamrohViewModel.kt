@@ -72,9 +72,17 @@ import uz.hamroh.app.model.authStrings
 
 internal fun isAllowedDriverProfile(profile: ProfileDto?): Boolean {
   if (profile == null) return false
-  val role = profile.role?.trim()?.lowercase()
+  val mode = profile.mode?.trim()?.lowercase()
   val hasAdminRole = AdminRole.fromRaw(profile.adminRole).isAdmin
-  return role == "driver" && !hasAdminRole
+  return mode == "driver" && !hasAdminRole
+}
+
+internal fun isAllowedDriverSignUpProfile(profile: ProfileDto?): Boolean {
+  if (profile == null) return true
+  val hasAdminRole = AdminRole.fromRaw(profile.adminRole).isAdmin
+  if (hasAdminRole) return false
+  val mode = profile.mode?.trim()?.lowercase().orEmpty()
+  return mode.isEmpty() || mode == "driver"
 }
 
 internal fun formatAiUserError(e: Exception, fallbackUz: String = DEFAULT_AI_ERROR_UZ): String {
@@ -725,7 +733,7 @@ class HamrohViewModel(
         when (val res = repository.signUp(digits, s.authPassword, displayName)) {
           is RepoResult.Ok -> {
             val session = res.data
-            if (session.profile != null && !isAllowedDriverProfile(session.profile)) {
+            if (!isAllowedDriverSignUpProfile(session.profile)) {
               rejectNonDriverAndSignOut(s.language)
               return@launch
             }
@@ -903,8 +911,8 @@ class HamrohViewModel(
 
     val activeReqBookingIds =
       myBookingDtos
-        .filter { it.status != "cancelled" && !it.rideRequestId.isNullOrBlank() }
-        .mapNotNull { it.rideRequestId }
+        .filter { it.status != "cancelled" && !it.requestId.isNullOrBlank() }
+        .mapNotNull { it.requestId }
         .toSet()
 
     val uiRequests =
@@ -925,7 +933,7 @@ class HamrohViewModel(
           val counterpartyId = b.passengerId.orEmpty()
           val counterparty = profilesMap[counterpartyId]
           val trip = b.tripId?.let { tripsById[it] }
-          val req = b.rideRequestId?.let { requestsById[it] }
+          val req = b.requestId?.let { requestsById[it] }
           val fromD = b.fromDistrict ?: trip?.fromDistrict ?: req?.fromDistrict.orEmpty()
           val toD = b.toDistrict ?: trip?.toDistrict ?: req?.toDistrict.orEmpty()
           val dateLbl = Format.formatDateUz(b.tripDate ?: trip?.tripDate ?: req?.tripDate.orEmpty())
@@ -1027,7 +1035,7 @@ class HamrohViewModel(
         currentUserId = uid,
         counterpartyProfile = profilesMap[counterpartyId],
         tripInfo = dto.tripId?.let { tripsById[it] },
-        requestInfo = dto.rideRequestId?.let { requestsById[it] },
+        requestInfo = dto.requestId?.let { requestsById[it] },
         contactPhone = phone,
         vehicle = vehicle,
         pickup = places.first,
@@ -1557,7 +1565,7 @@ class HamrohViewModel(
       val match =
         bookings.firstOrNull {
           it.driverId == _uiState.value.currentUserId &&
-            it.rideRequestId == reqId &&
+            it.requestId == reqId &&
             it.status in listOf("draft", "confirmed")
         }
       if (match != null) {

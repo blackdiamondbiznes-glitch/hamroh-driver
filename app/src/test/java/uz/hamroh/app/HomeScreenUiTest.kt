@@ -435,14 +435,14 @@ private class UiTestDataSource(
       AuthSessionResult(
         userId = "u_1",
         accessToken = "tok",
-        profile = ProfileDto(id = "u_1", fullName = "Haydovchi", phone = "+998$phoneDigits9", role = "driver", driverStatus = driverStatus, carInfo = "Cobalt"),
+        profile = ProfileDto(id = "u_1", fullName = "Haydovchi", phone = "+998$phoneDigits9", mode = "driver", driverStatus = driverStatus, carInfo = "Cobalt"),
         wallet = WalletDto(userId = "u_1", bonusBalance = bonusBalance, debtBalance = 0),
       )
     )
   override suspend fun restoreSession(): RepoResult<AuthSessionResult?> = RepoResult.Ok(null)
   override suspend fun signOut() = Unit
   override suspend fun fetchMyProfile(userId: String): ProfileDto =
-    ProfileDto(id = userId, fullName = "Haydovchi", phone = "+998901112233", role = "driver", driverStatus = driverStatus, carInfo = "Cobalt")
+    ProfileDto(id = userId, fullName = "Haydovchi", phone = "+998901112233", mode = "driver", driverStatus = driverStatus, carInfo = "Cobalt")
   override suspend fun fetchWallet(userId: String): WalletDto = WalletDto(userId = userId, bonusBalance = bonusBalance, debtBalance = 0)
   override suspend fun fetchGeoDistricts(): List<GeoDistrictDto> =
     listOf(

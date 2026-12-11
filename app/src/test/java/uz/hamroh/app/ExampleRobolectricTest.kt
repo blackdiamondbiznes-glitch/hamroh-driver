@@ -84,7 +84,7 @@ class ExampleRobolectricTest {
     assertEquals("Hamroh Driver", context.getString(R.string.app_name))
     assertEquals("uz.hamroh.driver", BuildConfig.APPLICATION_ID)
 
-    val fakeRepo = FakeHamrohDataSource(role = "driver", adminRole = null)
+    val fakeRepo = FakeHamrohDataSource(mode = "driver", adminRole = null)
     val vm = HamrohViewModel(fakeRepo)
     advanceUntilIdle()
 
@@ -106,7 +106,7 @@ class ExampleRobolectricTest {
 
   @Test
   fun roleCheckAtLoginAndRestore_rejectsPassengerAndAdminWithUzbekMessageAndSignsOut() = runTest {
-    val passengerRepo = FakeHamrohDataSource(role = "passenger", adminRole = null)
+    val passengerRepo = FakeHamrohDataSource(mode = "passenger", adminRole = null)
     val passengerVm = HamrohViewModel(passengerRepo)
     advanceUntilIdle()
 
@@ -124,12 +124,12 @@ class ExampleRobolectricTest {
       passengerVm.uiState.value.authError,
     )
 
-    val adminRepo = FakeHamrohDataSource(role = "admin", adminRole = "super_admin")
+    val adminRepo = FakeHamrohDataSource(mode = "admin", adminRole = "super_admin")
     adminRepo.restoredSession =
       AuthSessionResult(
         userId = "u_admin",
         accessToken = "tok",
-        profile = ProfileDto(id = "u_admin", fullName = "Admin", phone = "+998901112233", role = "admin", adminRole = "super_admin"),
+        profile = ProfileDto(id = "u_admin", fullName = "Admin", phone = "+998901112233", mode = "admin", adminRole = "super_admin"),
         wallet = WalletDto(userId = "u_admin"),
       )
     val adminVm = HamrohViewModel(adminRepo)
@@ -142,7 +142,7 @@ class ExampleRobolectricTest {
 
   @Test
   fun signUp_registersNewUserAsDriver() = runTest {
-    val fakeRepo = FakeHamrohDataSource(role = "driver", adminRole = null)
+    val fakeRepo = FakeHamrohDataSource(mode = null, adminRole = null)
     val vm = HamrohViewModel(fakeRepo)
     advanceUntilIdle()
 
@@ -155,7 +155,8 @@ class ExampleRobolectricTest {
     advanceUntilIdle()
 
     assertTrue(vm.uiState.value.isAuthenticated)
-    assertEquals("driver", fakeRepo.signUpRoleRecorded)
+    assertEquals("driver", fakeRepo.signUpModeRecorded)
+    assertEquals("driver", fakeRepo.mode)
     assertEquals(0, fakeRepo.signOutCount)
   }
 
@@ -297,20 +298,20 @@ class ExampleRobolectricTest {
           id = "b_driver_1",
           driverId = "u_1",
           passengerId = "pas_1",
-          initiatedBy = "pas_1",
+          createdBy = "pas_1",
           fromDistrict = "Kitob tumani",
           toDistrict = "Samarqand shahri",
           tripDate = Format.todayIso(),
           tripTime = "09:30",
           passengers = 1,
-          pricePerSeat = 60000,
+          finalPrice = 60000,
           status = "confirmed",
         ),
         BookingDto(
           id = "b_passenger_leak",
           driverId = "other_driver",
           passengerId = "u_1",
-          initiatedBy = "u_1",
+          createdBy = "u_1",
           fromDistrict = "Kitob tumani",
           toDistrict = "Samarqand shahri",
           tripDate = Format.todayIso(),
@@ -683,7 +684,7 @@ private class FakeDriverAiDataSource : DriverAiDataSource {
 
 private class FakeHamrohDataSource(
   private val adminRole: String?,
-  var role: String? = "driver",
+  var mode: String? = "driver",
   var driverStatus: String? = null,
   var debtBalance: Int = 0,
   var systemDark: Boolean = false,
@@ -703,7 +704,7 @@ private class FakeHamrohDataSource(
   var savedSnapshot: DriverDashboardSnapshot? = null
   var restoredSession: AuthSessionResult? = null
   var signOutCount: Int = 0
-  var signUpRoleRecorded: String? = null
+  var signUpModeRecorded: String? = null
 
   override fun isServerConfigured(): Boolean = true
   override fun observeOnline(): Flow<Boolean> = flowOf(true)
@@ -736,12 +737,15 @@ private class FakeHamrohDataSource(
   }
 
   override suspend fun signUp(phoneDigits9: String, password: String, fullName: String): RepoResult<AuthSessionResult> {
-    signUpRoleRecorded = "driver"
+    if (mode.isNullOrBlank()) {
+      mode = "driver"
+    }
+    signUpModeRecorded = "driver"
     return RepoResult.Ok(
       AuthSessionResult(
         userId = "u_1",
         accessToken = "tok",
-        profile = ProfileDto(id = "u_1", fullName = fullName, phone = "+998$phoneDigits9", role = "driver", adminRole = adminRole, driverStatus = driverStatus),
+        profile = ProfileDto(id = "u_1", fullName = fullName, phone = "+998$phoneDigits9", mode = mode, adminRole = adminRole, driverStatus = driverStatus),
         wallet = WalletDto(userId = "u_1", bonusBalance = 25000, debtBalance = debtBalance),
       )
     )
@@ -752,7 +756,7 @@ private class FakeHamrohDataSource(
       AuthSessionResult(
         userId = "u_1",
         accessToken = "tok",
-        profile = ProfileDto(id = "u_1", fullName = "Haydovchi User", phone = "+998$phoneDigits9", role = role, adminRole = adminRole, driverStatus = driverStatus, carInfo = "Chevrolet Cobalt"),
+        profile = ProfileDto(id = "u_1", fullName = "Haydovchi User", phone = "+998$phoneDigits9", mode = mode, adminRole = adminRole, driverStatus = driverStatus, carInfo = "Chevrolet Cobalt"),
         wallet = WalletDto(userId = "u_1", bonusBalance = 25000, debtBalance = debtBalance),
       )
     )
@@ -762,7 +766,7 @@ private class FakeHamrohDataSource(
     signOutCount++
   }
   override suspend fun fetchMyProfile(userId: String): ProfileDto? =
-    ProfileDto(id = userId, fullName = "Haydovchi User", phone = "+998901112233", role = role, adminRole = adminRole, driverStatus = driverStatus, carInfo = "Chevrolet Cobalt")
+    ProfileDto(id = userId, fullName = "Haydovchi User", phone = "+998901112233", mode = mode, adminRole = adminRole, driverStatus = driverStatus, carInfo = "Chevrolet Cobalt")
   override suspend fun fetchWallet(userId: String): WalletDto? =
     WalletDto(userId = userId, bonusBalance = 25000, debtBalance = debtBalance)
   override suspend fun fetchGeoDistricts(): List<GeoDistrictDto> =
@@ -845,14 +849,14 @@ private class FakeHamrohDataSource(
         id = newId,
         driverId = "u_1",
         passengerId = "pas_1",
-        initiatedBy = "u_1",
-        rideRequestId = requestId,
+        createdBy = "u_1",
+        requestId = requestId,
         fromDistrict = "Kitob tumani",
         toDistrict = "Samarqand shahri",
         tripDate = Format.todayIso(),
         tripTime = "09:00",
         passengers = 2,
-        pricePerSeat = 60000,
+        finalPrice = 60000,
         status = "draft",
       )
     )

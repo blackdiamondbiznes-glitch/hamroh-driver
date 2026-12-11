@@ -151,7 +151,7 @@ class HamrohUnitTests {
         id = "b_1",
         driverId = "drv_1",
         passengerId = "pas_1",
-        initiatedBy = "pas_1",
+        createdBy = "pas_1",
         fromDistrict = "Kitob tumani",
         toDistrict = "Samarqand shahri",
         tripDate = "2026-12-10",
@@ -389,35 +389,115 @@ class HamrohUnitTests {
   fun roleCheck_allowsOnlyDriverProfilesAndRejectsPassengerAdminNull() {
     assertTrue(
       uz.hamroh.app.viewmodel.isAllowedDriverProfile(
-        ProfileDto(id = "d1", fullName = "Ali", phone = "+998901112233", role = "driver", adminRole = null)
+        ProfileDto(id = "d1", fullName = "Ali", phone = "+998901112233", mode = "driver", adminRole = null)
       )
     )
     assertTrue(
       uz.hamroh.app.viewmodel.isAllowedDriverProfile(
-        ProfileDto(id = "d2", fullName = "Vali", phone = "+998901112234", role = " DRIVER ", adminRole = "none")
+        ProfileDto(id = "d2", fullName = "Vali", phone = "+998901112234", mode = " DRIVER ", adminRole = "none")
       )
     )
     assertFalse(
       uz.hamroh.app.viewmodel.isAllowedDriverProfile(
-        ProfileDto(id = "p1", fullName = "Pas", phone = "+998901112235", role = "passenger", adminRole = null)
+        ProfileDto(id = "p1", fullName = "Pas", phone = "+998901112235", mode = "passenger", adminRole = null)
       )
     )
     assertFalse(
       uz.hamroh.app.viewmodel.isAllowedDriverProfile(
-        ProfileDto(id = "a1", fullName = "Adm", phone = "+998901112236", role = "admin", adminRole = "super_admin")
+        ProfileDto(id = "a1", fullName = "Adm", phone = "+998901112236", mode = "admin", adminRole = "super_admin")
       )
     )
     assertFalse(
       uz.hamroh.app.viewmodel.isAllowedDriverProfile(
-        ProfileDto(id = "a2", fullName = "Mod", phone = "+998901112237", role = "driver", adminRole = "moderator")
+        ProfileDto(id = "a2", fullName = "Mod", phone = "+998901112237", mode = "driver", adminRole = "moderator")
       )
     )
     assertFalse(
       uz.hamroh.app.viewmodel.isAllowedDriverProfile(
-        ProfileDto(id = "n1", fullName = "NoRole", phone = "+998901112238", role = null)
+        ProfileDto(id = "n1", fullName = "NoMode", phone = "+998901112238", mode = null)
       )
     )
     assertFalse(uz.hamroh.app.viewmodel.isAllowedDriverProfile(null))
+
+    // First sign-up treats empty/null mode as driver, while still blocking passenger/admin modes
+    assertTrue(
+      uz.hamroh.app.viewmodel.isAllowedDriverSignUpProfile(
+        ProfileDto(id = "s1", fullName = "New", phone = "+998901112239", mode = null)
+      )
+    )
+    assertTrue(
+      uz.hamroh.app.viewmodel.isAllowedDriverSignUpProfile(
+        ProfileDto(id = "s2", fullName = "New", phone = "+998901112239", mode = "")
+      )
+    )
+    assertFalse(
+      uz.hamroh.app.viewmodel.isAllowedDriverSignUpProfile(
+        ProfileDto(id = "s3", fullName = "Pas", phone = "+998901112239", mode = "passenger")
+      )
+    )
+    assertFalse(
+      uz.hamroh.app.viewmodel.isAllowedDriverSignUpProfile(
+        ProfileDto(id = "s4", fullName = "Adm", phone = "+998901112239", mode = null, adminRole = "super_admin")
+      )
+    )
+  }
+
+  @Test
+  fun bookingsSelectColumns_andSchemaMapping_useRealReadableColumns() {
+    val cols = uz.hamroh.app.data.repository.BOOKINGS_SELECT_COLUMNS.split(",").map { it.trim() }
+    val expected =
+      listOf(
+        "id",
+        "trip_id",
+        "request_id",
+        "driver_id",
+        "passenger_id",
+        "created_by",
+        "from_district",
+        "to_district",
+        "trip_date",
+        "trip_time",
+        "passengers",
+        "final_price",
+        "status",
+        "payment_method",
+        "created_at",
+      )
+    assertEquals(expected, cols)
+    assertFalse("*" in cols)
+    val forbidden =
+      setOf(
+        "ride_request_id",
+        "initiated_by",
+        "price_per_seat",
+        "driver_confirmed",
+        "passenger_confirmed",
+        "from_point",
+        "to_point",
+        "start_code",
+        "complete_code",
+      )
+    assertTrue(cols.none { it in forbidden })
+
+    val apiJson = uz.hamroh.app.data.remote.SupabaseApi().json
+    val profile =
+      apiJson.decodeFromString<ProfileDto>("""{"id":"u1","full_name":"Ali","mode":"driver"}""")
+    assertEquals("driver", profile.mode)
+
+    val bookingJson =
+      """[{"id":"b1","trip_id":"t1","request_id":"r1","driver_id":"d1","passenger_id":"p1","created_by":"p1","from_district":"Kitob","to_district":"Samarqand","trip_date":"2026-12-10","trip_time":"09:30","passengers":2,"final_price":120000,"status":"draft","payment_method":"cash","created_at":"2026-12-08T10:00:00Z"}]"""
+    val bookings = apiJson.decodeFromString<List<BookingDto>>(bookingJson)
+    assertEquals(1, bookings.size)
+    val b = bookings.first()
+    assertEquals("r1", b.requestId)
+    assertEquals("p1", b.createdBy)
+    assertEquals(120000, b.finalPrice)
+    assertNull(b.pricePerSeat)
+    assertNull(b.driverConfirmed)
+    assertNull(b.passengerConfirmed)
+    val ui = b.toUi("d1", PublicProfileDto("p1", "Pas"), null, null)
+    assertTrue(ui.isIncomingDraft)
+    assertEquals(120000, ui.price)
   }
 
   @Test

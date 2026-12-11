@@ -60,6 +60,9 @@ import uz.hamroh.app.model.LegalDocumentVersion
 import uz.hamroh.app.model.ThemePreference
 import uz.hamroh.app.data.model.NotificationItem as RemoteNotificationItem
 
+internal const val BOOKINGS_SELECT_COLUMNS =
+  "id,trip_id,request_id,driver_id,passenger_id,created_by,from_district,to_district,trip_date,trip_time,passengers,final_price,status,payment_method,created_at"
+
 sealed class RepoResult<out T> {
   data class Ok<T>(val data: T) : RepoResult<T>()
 
@@ -405,7 +408,7 @@ class HamrohRepository(
             val sess = StoredSession(lt, loginResp.refreshToken.orEmpty(), lUid, exp)
             currentSession = sess
             sessionStore.saveSession(sess)
-            val ensuredProfile = ensureDriverRoleAfterSignUp(lUid, lt)
+            val ensuredProfile = ensureDriverModeAfterSignUp(lUid, lt)
             return RepoResult.Ok(
               AuthSessionResult(
                 userId = lUid,
@@ -421,7 +424,7 @@ class HamrohRepository(
       val sess = StoredSession(token, resp.refreshToken.orEmpty(), uid, exp)
       currentSession = sess
       sessionStore.saveSession(sess)
-      val ensuredProfile = ensureDriverRoleAfterSignUp(uid, token)
+      val ensuredProfile = ensureDriverModeAfterSignUp(uid, token)
       RepoResult.Ok(
         AuthSessionResult(
           userId = uid,
@@ -438,19 +441,31 @@ class HamrohRepository(
     }
   }
 
-  private suspend fun ensureDriverRoleAfterSignUp(userId: String, token: String): ProfileDto? {
+  private suspend fun ensureDriverModeAfterSignUp(userId: String, token: String): ProfileDto? {
     val existing = fetchMyProfile(userId)
-    if (existing?.role?.trim()?.lowercase() == "driver") return existing
-    runCatching {
-      api.restPatch(
-        table = "profiles",
-        query = listOf("id" to "eq.$userId"),
-        body = buildJsonObject { put("role", "driver") },
-        accessToken = token,
-        preferReturn = false,
-      )
+    val existingMode = existing?.mode?.trim()?.lowercase().orEmpty()
+    if (existingMode == "driver") return existing
+    if (existingMode.isNotEmpty()) return existing
+    var patchSucceeded = false
+    val patched =
+      runCatching {
+        val raw =
+          api.restPatch(
+            table = "profiles",
+            query = listOf("id" to "eq.$userId"),
+            body = buildJsonObject { put("mode", "driver") },
+            accessToken = token,
+            preferReturn = true,
+          )
+        patchSucceeded = true
+        json.decodeFromString<List<ProfileDto>>(raw).firstOrNull()
+      }.getOrNull()
+    if (patched != null) return patched
+    val refreshed = fetchMyProfile(userId)
+    if (refreshed != null) {
+      return if (refreshed.mode.isNullOrBlank() && patchSucceeded) refreshed.copy(mode = "driver") else refreshed
     }
-    return fetchMyProfile(userId) ?: existing
+    return if (patchSucceeded) (existing?.copy(mode = "driver") ?: ProfileDto(id = userId, mode = "driver")) else existing
   }
 
   override suspend fun signIn(
@@ -803,6 +818,7 @@ class HamrohRepository(
           table = "bookings",
           query =
             listOf(
+              "select" to BOOKINGS_SELECT_COLUMNS,
               "or" to "(driver_id.eq.$userId,passenger_id.eq.$userId)",
               "order" to "created_at.desc",
             ),

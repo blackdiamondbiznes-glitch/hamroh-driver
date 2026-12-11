@@ -128,7 +128,7 @@ data class ProfileDto(
   val id: String = "",
   @SerialName("full_name") val fullName: String? = null,
   val phone: String? = null,
-  val role: String? = null,
+  val mode: String? = null,
   val language: String? = null,
   @SerialName("driver_status") val driverStatus: String? = null,
   @SerialName("admin_role") val adminRole: String? = null,
@@ -209,10 +209,10 @@ data class RideRequestDto(
 data class BookingDto(
   val id: String = "",
   @SerialName("trip_id") val tripId: String? = null,
-  @SerialName("ride_request_id") val rideRequestId: String? = null,
+  @SerialName("request_id") val requestId: String? = null,
   @SerialName("driver_id") val driverId: String? = null,
   @SerialName("passenger_id") val passengerId: String? = null,
-  @SerialName("initiated_by") val initiatedBy: String? = null,
+  @SerialName("created_by") val createdBy: String? = null,
   @SerialName("from_district") val fromDistrict: String? = null,
   @SerialName("to_district") val toDistrict: String? = null,
   @SerialName("trip_date") val tripDate: String? = null,
@@ -442,7 +442,7 @@ fun BookingDto.toUi(
   val dIso = tripDate ?: tripInfo?.tripDate ?: requestInfo?.tripDate.orEmpty()
   val dTime = (tripTime ?: tripInfo?.tripTime ?: requestInfo?.tripTime)?.take(5).orEmpty()
   val perSeat = pricePerSeat ?: finalPrice ?: tripInfo?.pricePerSeat ?: ((requestInfo?.offeredPrice ?: 0) / passengers.coerceAtLeast(1))
-  val isIncomingDraft = status == "draft" && !initiatedBy.isNullOrBlank() && initiatedBy != currentUserId
+  val isIncomingDraft = status == "draft" && !createdBy.isNullOrBlank() && createdBy != currentUserId
   return BookingItem(
     id = id,
     role = if (isDriver) "Haydovchi" else "Yo‘lovchi",

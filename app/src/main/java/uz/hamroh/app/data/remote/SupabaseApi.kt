@@ -170,7 +170,7 @@ class SupabaseApi(
           buildJsonObject {
             put("full_name", fullName)
             put("phone", phoneE164)
-            put("role", "driver")
+            put("mode", "driver")
           },
         )
       }
