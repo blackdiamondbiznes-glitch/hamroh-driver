@@ -72,7 +72,7 @@ internal const val TRIPS_SELECT_COLUMNS =
 /** Columns `authenticated` may SELECT on ride_requests; from_point/to_point are not readable, so `select=*` fails. */
 internal const val RIDE_REQUESTS_SELECT_COLUMNS =
   "id,passenger_id,from_region,from_district,to_region,to_district,trip_date,trip_time,time_deadline," +
-    "flexibility,passengers,offered_price,luggage,requirements,note,status,created_at"
+    "flexibility,passengers,offered_price,luggage,requirements,note,status,created_at,for_other"
 
 /** Maps the wizard departure condition to the trips CHECK values ('now','scheduled','when_full'). */
 internal fun tripDepartureCondition(raw: String): String =

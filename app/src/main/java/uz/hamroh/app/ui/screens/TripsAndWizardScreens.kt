@@ -88,6 +88,26 @@ import uz.hamroh.app.util.LocationAndIntents
 import uz.hamroh.app.viewmodel.HamrohUiState
 import uz.hamroh.app.viewmodel.HamrohViewModel
 
+/** booking.price is per seat; final_price in the DB is the total for all passengers. */
+@Composable
+private fun BookingPriceLabel(booking: BookingItem, color: Color = Color.Unspecified) {
+  Column(horizontalAlignment = Alignment.End) {
+    Text(
+      text = "${formatSum(booking.price)} / kishi",
+      style = MaterialTheme.typography.titleSmall,
+      fontWeight = FontWeight.ExtraBold,
+      color = color,
+    )
+    if (booking.party > 1) {
+      Text(
+        text = "jami ${formatSum(booking.price * booking.party)}",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+  }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TripsScreen(
@@ -368,11 +388,7 @@ private fun CompletedTripReviewCard(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
           )
         }
-        Text(
-          text = formatSum(booking.price),
-          style = MaterialTheme.typography.titleSmall,
-          fontWeight = FontWeight.ExtraBold,
-        )
+        BookingPriceLabel(booking)
       }
       HamrohRouteText(
         from = fromPart,
@@ -481,12 +497,7 @@ private fun BookingCard(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
           )
         }
-        Text(
-          text = formatSum(booking.price),
-          style = MaterialTheme.typography.titleSmall,
-          fontWeight = FontWeight.ExtraBold,
-          color = MaterialTheme.colorScheme.primary,
-        )
+        BookingPriceLabel(booking, MaterialTheme.colorScheme.primary)
       }
 
       HamrohRouteText(

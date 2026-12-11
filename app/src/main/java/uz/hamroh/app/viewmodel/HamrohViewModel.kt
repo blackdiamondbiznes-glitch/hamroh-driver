@@ -1161,7 +1161,12 @@ class HamrohViewModel(
             subtitle = "$fromD → $toD · $dateLbl",
             timeLabel = (b.tripTime ?: trip?.tripTime ?: req?.tripTime)?.take(5).orEmpty().ifBlank { dateLbl },
             phone = phone,
-            pricePerSeat = b.pricePerSeat ?: b.finalPrice ?: trip?.pricePerSeat ?: 0,
+            // bookings.final_price is the TOTAL for all passengers.
+            pricePerSeat =
+              b.pricePerSeat
+                ?: b.finalPrice?.let { it / b.passengers.coerceAtLeast(1) }
+                ?: trip?.pricePerSeat
+                ?: 0,
             seats = b.passengers,
             rawStatus = b.status,
             myConfirmed = myConf || confirmed,

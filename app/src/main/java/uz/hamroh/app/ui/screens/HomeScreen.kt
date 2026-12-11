@@ -931,6 +931,17 @@ private fun PassengerRequestCard(
       ) {
         Icon(Icons.Outlined.Group, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("${req.party} kishi · ${req.luggage}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (req.forOther) {
+          Surface(shape = RoundedCornerShape(8.dp), color = HamrohBrand.TealMint.copy(alpha = 0.16f)) {
+            Text(
+              text = "Birov uchun",
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.Bold,
+              color = HamrohBrand.TealDeep,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+          }
+        }
       }
 
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

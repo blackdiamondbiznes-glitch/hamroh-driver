@@ -568,7 +568,8 @@ class HamrohUnitTests {
     assertNull(b.passengerConfirmed)
     val ui = b.toUi("d1", PublicProfileDto("p1", "Pas"), null, null)
     assertTrue(ui.isIncomingDraft)
-    assertEquals(120000, ui.price)
+    // final_price is the total; the UI shows the per-seat price.
+    assertEquals(60000, ui.price)
   }
 
   @Test

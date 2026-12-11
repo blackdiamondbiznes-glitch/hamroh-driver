@@ -174,6 +174,7 @@ data class PassengerRequestItem(
   val totalPrice: Int,
   val luggage: String,
   val offered: Boolean = false,
+  val forOther: Boolean = false,
 )
 
 @Serializable
