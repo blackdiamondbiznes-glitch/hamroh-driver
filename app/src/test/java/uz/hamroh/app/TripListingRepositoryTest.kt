@@ -106,15 +106,14 @@ class TripListingRepositoryTest {
 
   @Test
   fun createTrip_kelishiladiSendsEmptyTimeWhenFullAndReadableSelect() = runTest {
-    responses["POST /rest/v1/trips"] = 201 to """[{"id":"t1","driver_id":"d1","trip_time":"","departure_condition":"when_full"}]"""
+    responses["POST /rest/v1/trips"] = 201 to ""
 
     val result = repo.createTrip("d1", answers(null, dateOnly = true))
 
     assertTrue(result.toString(), result is RepoResult.Ok)
-    assertEquals("t1", (result as RepoResult.Ok).data.id)
     val post = requests.single { it.method == "POST" }
-    assertEquals("return=representation", post.prefer)
-    assertReadableSelect(post, TRIPS_SELECT_COLUMNS)
+    assertEquals("return=minimal", post.prefer)
+    assertFalse(post.query.containsKey("select"))
     val body = Json.parseToJsonElement(post.body).jsonObject
     assertEquals("d1", body["driver_id"]?.jsonPrimitive?.content)
     assertEquals("", body["trip_time"]?.jsonPrimitive?.content)
@@ -126,7 +125,7 @@ class TripListingRepositoryTest {
 
   @Test
   fun createTrip_scheduledKeepsChosenTime() = runTest {
-    responses["POST /rest/v1/trips"] = 201 to """[{"id":"t2","driver_id":"d1"}]"""
+    responses["POST /rest/v1/trips"] = 201 to ""
 
     repo.createTrip("d1", answers("09:30", dateOnly = false))
 

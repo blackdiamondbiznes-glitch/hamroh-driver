@@ -848,11 +848,10 @@ class HamrohRepository(
   override suspend fun createTrip(userId: String, answers: ListingAnswers): RepoResult<TripDto> {
     val token = ensureValidAccessToken() ?: return RepoResult.Err("Avtorizatsiya talab qilinadi")
     return try {
-      // return=representation selects the whole row by default, including unreadable from_point/to_point.
-      val raw =
-        api.restPost("trips", tripPayload(userId, answers), token, query = listOf("select" to TRIPS_SELECT_COLUMNS))
-      val dto = json.decodeFromString<List<TripDto>>(raw).first()
-      RepoResult.Ok(dto)
+      // return=minimal: any representation makes PostgREST read the row back, and from_point/to_point are not
+      // SELECT-able for authenticated ("permission denied for table trips"). The caller reloads listings.
+      api.restPost("trips", tripPayload(userId, answers), token, preferReturn = false)
+      RepoResult.Ok(TripDto(driverId = userId))
     } catch (e: Throwable) {
       RepoResult.Err(e.message ?: "E’lon saqlanmadi")
     }
@@ -887,15 +886,9 @@ class HamrohRepository(
   override suspend fun createRideRequest(userId: String, answers: ListingAnswers): RepoResult<RideRequestDto> {
     val token = ensureValidAccessToken() ?: return RepoResult.Err("Avtorizatsiya talab qilinadi")
     return try {
-      val raw =
-        api.restPost(
-          "ride_requests",
-          requestPayload(userId, answers),
-          token,
-          query = listOf("select" to RIDE_REQUESTS_SELECT_COLUMNS),
-        )
-      val dto = json.decodeFromString<List<RideRequestDto>>(raw).first()
-      RepoResult.Ok(dto)
+      // return=minimal for the same reason as trips (from_point/to_point are not readable).
+      api.restPost("ride_requests", requestPayload(userId, answers), token, preferReturn = false)
+      RepoResult.Ok(RideRequestDto(passengerId = userId))
     } catch (e: Throwable) {
       RepoResult.Err(e.message ?: "So‘rov saqlanmadi")
     }
