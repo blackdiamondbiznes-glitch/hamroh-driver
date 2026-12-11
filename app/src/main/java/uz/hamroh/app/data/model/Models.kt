@@ -415,7 +415,8 @@ fun RideRequestDto.toUi(
     dateLabel = Format.formatDateUz(tripDate),
     time = cleanTime,
     party = passengers,
-    totalPrice = offeredPrice,
+    // offered_price is per seat; the card labels this amount as the total for all passengers.
+    totalPrice = offeredPrice * passengers.coerceAtLeast(1),
     luggage = Format.localizeLuggage(luggage, luggage != "none"),
     offered = offered,
   )
@@ -438,7 +439,7 @@ fun BookingDto.toUi(
   val toD = toDistrict ?: tripInfo?.toDistrict ?: requestInfo?.toDistrict.orEmpty()
   val dIso = tripDate ?: tripInfo?.tripDate ?: requestInfo?.tripDate.orEmpty()
   val dTime = (tripTime ?: tripInfo?.tripTime ?: requestInfo?.tripTime)?.take(5).orEmpty()
-  val perSeat = pricePerSeat ?: finalPrice ?: tripInfo?.pricePerSeat ?: ((requestInfo?.offeredPrice ?: 0) / passengers.coerceAtLeast(1))
+  val perSeat = pricePerSeat ?: finalPrice ?: tripInfo?.pricePerSeat ?: (requestInfo?.offeredPrice ?: 0)
   val isIncomingDraft = status == "draft" && !createdBy.isNullOrBlank() && createdBy != currentUserId
   return BookingItem(
     id = id,
