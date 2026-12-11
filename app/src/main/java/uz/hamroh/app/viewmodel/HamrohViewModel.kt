@@ -1253,7 +1253,12 @@ class HamrohViewModel(
           toReg = t.toRegion,
           toDist = t.toDistrict,
           dateISO = t.tripDate,
-          timeMode = if (t.departureCondition == "date_only") WizardTimeMode.DATE_ONLY else WizardTimeMode.SCHEDULED,
+          timeMode =
+            if (t.departureCondition == "date_only" || t.departureCondition == "when_full" || t.tripTime.isNullOrBlank()) {
+              WizardTimeMode.DATE_ONLY
+            } else {
+              WizardTimeMode.SCHEDULED
+            },
           time = t.tripTime?.take(5) ?: "09:30",
           seats = t.seats,
           price = t.pricePerSeat,
@@ -1268,7 +1273,7 @@ class HamrohViewModel(
         role = "Haydovchi",
         route = "${t.fromDistrict} → ${t.toDistrict}",
         date = Format.formatDateUz(t.tripDate),
-        time = t.tripTime?.take(5).orEmpty(),
+        time = t.tripTime?.take(5)?.ifBlank { "Kelishiladi" } ?: "Kelishiladi",
         party = t.seats,
         price = t.pricePerSeat,
         status = Format.localizeListingStatus(t.status),

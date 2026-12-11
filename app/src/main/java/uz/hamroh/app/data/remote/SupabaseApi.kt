@@ -255,9 +255,10 @@ class SupabaseApi(
     body: JsonObject,
     accessToken: String,
     preferReturn: Boolean = true,
+    query: List<Pair<String, String>> = emptyList(),
   ): String {
     val response =
-      client.post("${baseUrl()}/rest/v1/$table") {
+      client.post("${baseUrl()}/rest/v1/$table${buildQuery(query)}") {
         header("apikey", anonKey())
         header(HttpHeaders.Authorization, "Bearer $accessToken")
         header("Prefer", if (preferReturn) "return=representation" else "return=minimal")

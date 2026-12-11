@@ -64,6 +64,31 @@ internal const val BOOKINGS_SELECT_COLUMNS =
   "id,trip_id,request_id,driver_id,passenger_id,created_by,from_district,to_district,trip_date,trip_time,passengers,final_price,status,payment_method,created_at"
 
 /** Only columns the `authenticated` role may SELECT; reviewed_*, *_doc_url and car_photo_url are not readable. */
+/** Columns `authenticated` may SELECT on trips; from_point/to_point are not readable, so `select=*` fails. */
+internal const val TRIPS_SELECT_COLUMNS =
+  "id,driver_id,from_region,from_district,to_region,to_district,trip_date,trip_time,departure_condition," +
+    "seats,price_per_seat,full_car_price,search_radius_km,detour_ok,luggage_ok,pickup_notes,note,status,created_at"
+
+/** Columns `authenticated` may SELECT on ride_requests; from_point/to_point are not readable, so `select=*` fails. */
+internal const val RIDE_REQUESTS_SELECT_COLUMNS =
+  "id,passenger_id,from_region,from_district,to_region,to_district,trip_date,trip_time,time_deadline," +
+    "flexibility,passengers,offered_price,luggage,requirements,note,status,created_at"
+
+/** Maps the wizard departure condition to the trips CHECK values ('now','scheduled','when_full'). */
+internal fun tripDepartureCondition(raw: String): String =
+  when (raw.trim().lowercase()) {
+    "now", "scheduled", "when_full" -> raw.trim().lowercase()
+    else -> "when_full"
+  }
+
+/** Maps the wizard flexibility to the ride_requests CHECK values ('exact','before','after','any'). */
+internal fun rideRequestFlexibility(raw: String): String =
+  when (raw.trim().lowercase()) {
+    "exact", "before", "after", "any" -> raw.trim().lowercase()
+    "exact_time", "scheduled" -> "exact"
+    else -> "any"
+  }
+
 internal const val DRIVER_VERIFICATION_SELECT_COLUMNS =
   "id,user_id,doc_type,license_number,car_model,car_color,car_plate,status,rejection_reason,created_at,pinfl,driving_license,registration_certificate,vin"
 
@@ -703,6 +728,7 @@ class HamrohRepository(
           table = "trips",
           query =
             listOf(
+              "select" to TRIPS_SELECT_COLUMNS,
               "status" to "eq.active",
               "trip_date" to "gte.$todayIso",
               "order" to "trip_date.asc,created_at.desc",
@@ -742,6 +768,7 @@ class HamrohRepository(
           table = "ride_requests",
           query =
             listOf(
+              "select" to RIDE_REQUESTS_SELECT_COLUMNS,
               "status" to "eq.active",
               "trip_date" to "gte.$todayIso",
               "order" to "trip_date.asc,created_at.desc",
@@ -759,7 +786,7 @@ class HamrohRepository(
       runCatching {
         api.restGet(
           table = "trips",
-          query = listOf("driver_id" to "eq.$userId", "order" to "created_at.desc"),
+          query = listOf("select" to TRIPS_SELECT_COLUMNS, "driver_id" to "eq.$userId", "order" to "created_at.desc"),
           accessToken = token,
         )
       }.getOrNull() ?: return emptyList()
@@ -772,7 +799,7 @@ class HamrohRepository(
       runCatching {
         api.restGet(
           table = "ride_requests",
-          query = listOf("passenger_id" to "eq.$userId", "order" to "created_at.desc"),
+          query = listOf("select" to RIDE_REQUESTS_SELECT_COLUMNS, "passenger_id" to "eq.$userId", "order" to "created_at.desc"),
           accessToken = token,
         )
       }.getOrNull() ?: return emptyList()
@@ -787,8 +814,9 @@ class HamrohRepository(
       put("to_region", answers.toRegion)
       put("to_district", answers.toDistrict)
       put("trip_date", answers.tripDate)
-      if (answers.tripTime != null) put("trip_time", answers.tripTime) else put("trip_time", JsonNull)
-      put("departure_condition", answers.departureCondition)
+      // trips.trip_time is NOT NULL without a default; '' means "Kelishiladi" (same as the DB trigger for when_full).
+      put("trip_time", answers.tripTime.orEmpty())
+      put("departure_condition", tripDepartureCondition(answers.departureCondition))
       put("seats", answers.seats)
       put("price_per_seat", answers.pricePerSeat)
       put("luggage_ok", answers.luggageOk)
@@ -806,11 +834,12 @@ class HamrohRepository(
       put("to_region", answers.toRegion)
       put("to_district", answers.toDistrict)
       put("trip_date", answers.tripDate)
-      if (answers.tripTime != null) put("trip_time", answers.tripTime) else put("trip_time", JsonNull)
+      // Explicit null would bypass the '' default and violate NOT NULL.
+      put("trip_time", answers.tripTime.orEmpty())
       put("passengers", answers.seats)
       put("offered_price", answers.offeredTotalPrice)
       put("luggage", answers.luggage)
-      put("flexibility", answers.flexibility)
+      put("flexibility", rideRequestFlexibility(answers.flexibility))
       put("from_point", answers.fromPoint)
       put("to_point", answers.toPoint)
       put("note", answers.note)
@@ -819,7 +848,9 @@ class HamrohRepository(
   override suspend fun createTrip(userId: String, answers: ListingAnswers): RepoResult<TripDto> {
     val token = ensureValidAccessToken() ?: return RepoResult.Err("Avtorizatsiya talab qilinadi")
     return try {
-      val raw = api.restPost("trips", tripPayload(userId, answers), token)
+      // return=representation selects the whole row by default, including unreadable from_point/to_point.
+      val raw =
+        api.restPost("trips", tripPayload(userId, answers), token, query = listOf("select" to TRIPS_SELECT_COLUMNS))
       val dto = json.decodeFromString<List<TripDto>>(raw).first()
       RepoResult.Ok(dto)
     } catch (e: Throwable) {
@@ -856,7 +887,13 @@ class HamrohRepository(
   override suspend fun createRideRequest(userId: String, answers: ListingAnswers): RepoResult<RideRequestDto> {
     val token = ensureValidAccessToken() ?: return RepoResult.Err("Avtorizatsiya talab qilinadi")
     return try {
-      val raw = api.restPost("ride_requests", requestPayload(userId, answers), token)
+      val raw =
+        api.restPost(
+          "ride_requests",
+          requestPayload(userId, answers),
+          token,
+          query = listOf("select" to RIDE_REQUESTS_SELECT_COLUMNS),
+        )
       val dto = json.decodeFromString<List<RideRequestDto>>(raw).first()
       RepoResult.Ok(dto)
     } catch (e: Throwable) {
